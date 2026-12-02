@@ -1,0 +1,837 @@
+/*
+ * Petros Apartments – διεπαφή (UI).
+ * Η λογική ημερομηνιών βρίσκεται στο booking-logic.js και τα δεδομένα στο config.js.
+ * Όλα τα κείμενα που προέρχονται από τον χρήστη ή το API μπαίνουν στη σελίδα με
+ * textContent (ποτέ innerHTML), ώστε να μην υπάρχει κίνδυνος injection.
+ */
+(function () {
+  'use strict';
+
+  var CFG = window.PETROS_CONFIG;
+  var L = window.BookingLogic;
+  var RULES = CFG.booking;
+  var API = (CFG.APPS_SCRIPT_URL || '').trim();
+  var DEMO = !API;
+  var SVGNS = 'http://www.w3.org/2000/svg';
+
+  /* ═══════════════ Βοηθητικά ═══════════════ */
+
+  function $(sel, root) { return (root || document).querySelector(sel); }
+  function $$(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+
+  function el(tag, props, kids) {
+    var n = document.createElement(tag);
+    Object.keys(props || {}).forEach(function (k) {
+      var v = props[k];
+      if (v == null || v === false) return;
+      if (k === 'class') n.className = v;
+      else if (k === 'text') n.textContent = v;
+      else if (k.slice(0, 2) === 'on') n.addEventListener(k.slice(2), v);
+      else n.setAttribute(k, v === true ? '' : v);
+    });
+    (kids || []).forEach(function (c) {
+      if (c == null) return;
+      n.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+    });
+    return n;
+  }
+
+  function icon(name) {
+    var s = document.createElementNS(SVGNS, 'svg');
+    s.setAttribute('class', 'ico');
+    s.setAttribute('aria-hidden', 'true');
+    var u = document.createElementNS(SVGNS, 'use');
+    u.setAttribute('href', '#i-' + name);
+    s.appendChild(u);
+    return s;
+  }
+
+  function money(n) {
+    return (Math.round(n * 100) / 100).toLocaleString('el-GR', { minimumFractionDigits: 0, maximumFractionDigits: 2 }) + ' €';
+  }
+
+  function monthsLabel(n) { return n === 1 ? '1 μήνας' : n + ' μήνες'; }
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
+
+  /** Η εικόνα δοκιμάζει διαδοχικά τους φακέλους (π.χ. web → πρωτότυπο) μέχρι να φορτώσει. */
+  function setImg(img, file, kinds) {
+    var urls = kinds.map(function (k) { return CFG.photoDirs[k] + encodeURIComponent(file); });
+    var i = 0;
+    img.onerror = function () {
+      i++;
+      if (i < urls.length) img.src = urls[i]; else img.onerror = null;
+    };
+    img.src = urls[0];
+  }
+
+  function normPhotos(apt) {
+    var list = apt.photos || [];
+    return list.map(function (p, i) {
+      var file = typeof p === 'string' ? p : p.file;
+      var alt = (typeof p === 'object' && p.alt) ? p.alt : apt.name + ' – φωτογραφία ' + (i + 1) + ' από ' + list.length;
+      return { file: file, alt: alt };
+    });
+  }
+
+  function findApt(id) {
+    for (var i = 0; i < state.apartments.length; i++) if (state.apartments[i].id === id) return state.apartments[i];
+    return null;
+  }
+
+  /* ═══════════════ Κατάσταση ═══════════════ */
+
+  var state = {
+    today: L.todayAthens(),
+    apartments: CFG.apartments.map(function (a) {
+      var c = Object.assign({}, a);
+      c.price = (typeof a.fallbackPricePerMonth === 'number') ? a.fallbackPricePerMonth : null;
+      c.active = true;
+      return c;
+    }),
+    bookings: [],          // [{apartmentId, start, end}]
+    loaded: false,
+    loadError: false,
+    loading: true
+  };
+
+  /* ═══════════════ Δεδομένα: API ή demo ═══════════════ */
+
+  var demoBookings = null;
+  function demoData() {
+    var t = state.today;
+    if (!demoBookings) {
+      var a = L.addDays(t, 35), b = L.addDays(t, 8), c = L.addDays(t, 70), d = L.addDays(t, -20);
+      demoBookings = [
+        { apartmentId: 'rentis', start: a, end: L.addMonths(a, 2) },
+        { apartmentId: 'karea', start: b, end: L.addMonths(b, 1) },
+        { apartmentId: 'karea', start: c, end: L.addMonths(c, 3) },
+        { apartmentId: 'acharnon', start: d, end: L.addMonths(d, 2) }
+      ];
+    }
+    return {
+      ok: true,
+      apartments: [
+        { id: 'rentis', pricePerMonth: 450, active: true },
+        { id: 'karea', pricePerMonth: 320, active: true },
+        { id: 'acharnon', pricePerMonth: 400, active: true }
+      ],
+      bookings: demoBookings.slice()
+    };
+  }
+
+  var fetchSeq = 0;
+  function fetchAvailability() {
+    if (DEMO) return sleep(250).then(demoData);
+    var url = API + (API.indexOf('?') >= 0 ? '&' : '?') + 'action=availability&_=' + Date.now();
+    var ctrl = ('AbortController' in window) ? new AbortController() : null;
+    var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 20000);
+    return fetch(url, { method: 'GET', redirect: 'follow', signal: ctrl ? ctrl.signal : undefined })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (j) { if (!j || j.ok !== true) throw new Error('bad response'); return j; })
+      .then(function (j) { clearTimeout(timer); return j; }, function (e) { clearTimeout(timer); throw e; });
+  }
+
+  function applyAvailability(data) {
+    var byId = {};
+    (data.apartments || []).forEach(function (a) { byId[a.id] = a; });
+    state.apartments.forEach(function (apt) {
+      var api = byId[apt.id];
+      if (!api) { apt.active = false; return; }
+      apt.active = api.active !== false;
+      if (typeof api.pricePerMonth === 'number' && api.pricePerMonth > 0) apt.price = api.pricePerMonth;
+      else apt.price = (typeof apt.fallbackPricePerMonth === 'number') ? apt.fallbackPricePerMonth : null;
+    });
+    state.bookings = (data.bookings || []).filter(function (b) {
+      return b && L.parseISO(b.start) && L.parseISO(b.end) && b.start < b.end;
+    });
+  }
+
+  /** Φορτώνει ξανά τη διαθεσιμότητα. Επιστρέφει Promise<boolean> (true = επιτυχία). */
+  function refreshAvailability() {
+    var seq = ++fetchSeq;
+    state.today = L.todayAthens();
+    return fetchAvailability().then(function (data) {
+      if (seq !== fetchSeq) return true;      // ήρθε νεότερο αίτημα
+      applyAvailability(data);
+      state.loaded = true; state.loadError = false; state.loading = false;
+      updateCards();
+      return true;
+    }, function () {
+      if (seq !== fetchSeq) return false;
+      state.loadError = true; state.loading = false;
+      updateCards();
+      return false;
+    });
+  }
+
+  /* ═══════════════ Επικοινωνία (κοινά στοιχεία) ═══════════════ */
+
+  function contactNote() {
+    var c = CFG.contact, parts = [];
+    if (c.email) parts.push(el('a', { href: 'mailto:' + c.email, text: c.email }));
+    if (c.phone) parts.push(el('a', { href: 'tel:' + c.phone.replace(/[^\d+]/g, ''), text: c.phone }));
+    var wrap = el('span', {}, ['Μπορείς να επικοινωνήσεις απευθείας: ']);
+    parts.forEach(function (p, i) { if (i) wrap.appendChild(document.createTextNode(' ή ')); wrap.appendChild(p); });
+    return wrap;
+  }
+
+  /* ═══════════════ Κάρτες διαμερισμάτων ═══════════════ */
+
+  var cardRefs = {};   // id -> {badge, price, btn}
+
+  function buildGallery(apt) {
+    var photos = normPhotos(apt);
+    if (!photos.length) {
+      return el('div', { class: 'gallery' }, [
+        el('div', { class: 'gal-empty' }, [
+          icon('image'),
+          el('strong', { text: 'Φωτογραφίες σύντομα' }),
+          el('span', { text: 'Οι φωτογραφίες αυτού του διαμερίσματος θα προστεθούν σύντομα.' })
+        ])
+      ]);
+    }
+    var idx = 0;
+    var img = el('img', { decoding: 'async', alt: photos[0].alt });
+    var count = el('span', { class: 'gal-count', 'aria-hidden': 'true' });
+    var open = el('button', { class: 'gal-open', type: 'button', 'aria-label': 'Μεγέθυνση φωτογραφίας' }, [img]);
+    var prev = el('button', { class: 'gal-arrow gal-prev', type: 'button', 'aria-label': 'Προηγούμενη φωτογραφία' }, [icon('left')]);
+    var next = el('button', { class: 'gal-arrow gal-next', type: 'button', 'aria-label': 'Επόμενη φωτογραφία' }, [icon('right')]);
+    var main = el('div', { class: 'gal-main' }, [open]);
+    if (photos.length > 1) { main.appendChild(prev); main.appendChild(next); }
+    main.appendChild(count);
+    var thumbsBox = el('div', { class: 'gal-thumbs', role: 'group', 'aria-label': 'Μικρογραφίες φωτογραφιών' });
+    var thumbs = photos.map(function (p, i) {
+      var t = el('img', { loading: 'lazy', decoding: 'async', alt: '' });
+      setImg(t, p.file, ['thumb', 'full', 'original']);
+      var b = el('button', { class: 'gal-thumb', type: 'button', 'aria-label': 'Φωτογραφία ' + (i + 1) + ': ' + p.alt, onclick: function () { show(i); } }, [t]);
+      thumbsBox.appendChild(b);
+      return b;
+    });
+
+    function show(i) {
+      idx = (i + photos.length) % photos.length;
+      img.alt = photos[idx].alt;
+      setImg(img, photos[idx].file, ['full', 'original']);
+      count.textContent = (idx + 1) + ' / ' + photos.length;
+      thumbs.forEach(function (b, k) { b.setAttribute('aria-current', k === idx ? 'true' : 'false'); });
+      var t = thumbs[idx];
+      thumbsBox.scrollTo({ left: t.offsetLeft - (thumbsBox.clientWidth - t.offsetWidth) / 2, behavior: 'smooth' });
+    }
+    prev.addEventListener('click', function () { show(idx - 1); });
+    next.addEventListener('click', function () { show(idx + 1); });
+    open.addEventListener('click', function () { openLightbox(photos, idx, function (i) { show(i); }); });
+    // Η πρώτη φωτογραφία φορτώνει χωρίς να περιμένει scroll· οι υπόλοιπες είναι lazy.
+    setImg(img, photos[0].file, ['full', 'original']);
+    count.textContent = '1 / ' + photos.length;
+    if (thumbs[0]) thumbs[0].setAttribute('aria-current', 'true');
+    var g = el('div', { class: 'gallery' }, [main]);
+    if (photos.length > 1) g.appendChild(thumbsBox);
+    return g;
+  }
+
+  function buildCard(apt) {
+    var badge = el('span', { class: 'badge badge-none', text: 'Έλεγχος διαθεσιμότητας…' });
+    var price = el('div', { class: 'apt-price', 'aria-busy': 'true' }, [el('span', { class: 'price-unit', text: '…' })]);
+    var btn = el('button', { class: 'btn btn-primary', type: 'button', onclick: function () { openBooking(apt.id); } }, ['Δες διαθεσιμότητα & κάνε αίτημα']);
+
+    var area = el('p', { class: 'apt-area' }, [icon('pin'), el('span', { text: apt.area })]);
+    if (apt.mapQuery) {
+      area.appendChild(el('a', {
+        href: 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(apt.mapQuery),
+        target: '_blank', rel: 'noopener noreferrer', text: 'Δες την περιοχή στον χάρτη'
+      }));
+    }
+
+    var body = el('div', { class: 'apt-body' }, [
+      el('div', { class: 'apt-top' }, [badge]),
+      el('h3', { class: 'apt-name', text: apt.name }),
+      area,
+      price
+    ]);
+    if (apt.facts && apt.facts.length) {
+      body.appendChild(el('ul', { class: 'facts' }, apt.facts.map(function (f) { return el('li', {}, [icon(f.icon), f.label]); })));
+    }
+    if (apt.description) body.appendChild(el('p', { class: 'apt-desc', text: apt.description }));
+    if (apt.features && apt.features.length) {
+      body.appendChild(el('ul', { class: 'features', 'aria-label': 'Χαρακτηριστικά' },
+        apt.features.map(function (f) { return el('li', {}, [icon(f.icon), el('span', { text: f.label })]); })));
+    }
+    body.appendChild(el('div', { class: 'apt-cta' }, [btn]));
+
+    cardRefs[apt.id] = { badge: badge, price: price, btn: btn };
+    return el('article', { class: 'apt-card reveal', 'aria-label': apt.name }, [buildGallery(apt), body]);
+  }
+
+  function renderCards() {
+    var list = $('#apartment-list');
+    clear(list);
+    state.apartments.forEach(function (apt) { list.appendChild(buildCard(apt)); });
+    observeReveal();
+  }
+
+  function updateCards() {
+    var list = $('#apartment-list');
+    var errBox = $('#load-error');
+    if (state.loadError) {
+      if (!errBox) {
+        errBox = el('div', { id: 'load-error', class: 'form-error', role: 'alert' });
+        list.parentNode.insertBefore(errBox, list);
+      }
+      clear(errBox);
+      errBox.appendChild(el('p', { text: 'Δεν μπόρεσα να φορτώσω τη διαθεσιμότητα αυτή τη στιγμή.' }));
+      errBox.appendChild(el('p', {}, [contactNote()]));
+      errBox.appendChild(el('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: function () { refreshAvailability(); } }, ['Δοκίμασε ξανά']));
+    } else if (errBox) {
+      errBox.parentNode.removeChild(errBox);
+    }
+
+    state.apartments.forEach(function (apt) {
+      var r = cardRefs[apt.id];
+      if (!r) return;
+      clear(r.price); r.price.removeAttribute('aria-busy');
+      if (state.loading) {
+        r.price.setAttribute('aria-busy', 'true');
+        r.price.appendChild(el('span', { class: 'price-unit', text: '…' }));
+      } else if (apt.price != null) {
+        r.price.appendChild(el('span', { class: 'price-num', text: money(apt.price) }));
+        r.price.appendChild(el('span', { class: 'price-unit', text: ' / μήνα' }));
+      } else {
+        r.price.appendChild(el('span', { class: 'price-ask', text: 'Τιμή: επικοινωνήστε μαζί μας' }));
+      }
+
+      var cls = 'badge badge-none', text = 'Έλεγχος διαθεσιμότητας…', canBook = false;
+      if (state.loadError && !state.loaded) { text = 'Η διαθεσιμότητα δεν φορτώθηκε'; }
+      else if (!state.loading) {
+        if (!apt.active) { text = 'Μη διαθέσιμο προσωρινά'; }
+        else {
+          var first = L.firstAvailableStart(state.bookings, apt.id, state.today, RULES);
+          if (!first) { text = 'Μη διαθέσιμο προσωρινά'; }
+          else if (first === L.startWindow(state.today, RULES).earliest) { cls = 'badge'; text = 'Διαθέσιμο τώρα'; canBook = true; }
+          else { cls = 'badge badge-wait'; text = 'Διαθέσιμο από ' + L.formatDMY(first); canBook = true; }
+        }
+      }
+      r.badge.className = cls; r.badge.textContent = text;
+      // Αν δεν υπάρχει διαθεσιμότητα, ο επισκέπτης μπορεί παρ' όλα αυτά να δει το ημερολόγιο.
+      r.btn.disabled = state.loading || (state.loadError && !state.loaded) || !apt.active;
+      r.btn.setAttribute('data-can-book', canBook ? '1' : '0');
+    });
+  }
+
+  /* ═══════════════ Dialogs ═══════════════ */
+
+  function syncBodyLock() {
+    var anyOpen = $$('dialog').some(function (d) { return d.open; });
+    document.body.classList.toggle('modal-open', anyOpen);
+  }
+  function openDialog(d) { if (!d.open) d.showModal(); syncBodyLock(); }
+  $$('dialog').forEach(function (d) { d.addEventListener('close', syncBodyLock); });
+
+  document.addEventListener('click', function (e) {
+    var closer = e.target.closest('[data-close]');
+    if (closer) { var d = closer.closest('dialog'); if (d) d.close(); return; }
+    var opener = e.target.closest('[data-open]');
+    if (opener) { var t = document.getElementById(opener.getAttribute('data-open')); if (t) openDialog(t); return; }
+    // Κλικ στο φόντο κλείνει το lightbox και την πολιτική απορρήτου (όχι τη φόρμα, για να μη χαθούν στοιχεία).
+    if (e.target.tagName === 'DIALOG' && e.target.id !== 'booking-dialog') e.target.close();
+  });
+
+  /* ═══════════════ Lightbox ═══════════════ */
+
+  var lb = { dlg: $('#lightbox'), img: $('#lb-img'), cap: $('#lb-cap'), photos: [], i: 0, onChange: null };
+
+  function lbShow(i) {
+    var n = lb.photos.length;
+    lb.i = (i + n) % n;
+    var p = lb.photos[lb.i];
+    lb.img.alt = p.alt;
+    setImg(lb.img, p.file, ['full', 'original']);
+    lb.cap.textContent = p.alt + ' (' + (lb.i + 1) + '/' + n + ')';
+    [1, -1].forEach(function (d) { var q = lb.photos[(lb.i + d + n) % n]; var pre = new Image(); setImg(pre, q.file, ['full', 'original']); });
+    if (lb.onChange) lb.onChange(lb.i);
+  }
+  function openLightbox(photos, i, onChange) {
+    lb.photos = photos; lb.onChange = onChange;
+    lbShow(i);
+    openDialog(lb.dlg);
+  }
+  $('.lb-prev', lb.dlg).addEventListener('click', function () { lbShow(lb.i - 1); });
+  $('.lb-next', lb.dlg).addEventListener('click', function () { lbShow(lb.i + 1); });
+  lb.dlg.addEventListener('keydown', function (e) {
+    if (e.key === 'ArrowLeft') { e.preventDefault(); lbShow(lb.i - 1); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); lbShow(lb.i + 1); }
+  });
+  (function swipe() {
+    var x0 = null, y0 = null, fig = $('.lb-figure', lb.dlg);
+    fig.addEventListener('touchstart', function (e) { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }, { passive: true });
+    fig.addEventListener('touchend', function (e) {
+      if (x0 == null) return;
+      var dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
+      x0 = null;
+      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) lbShow(lb.i + (dx < 0 ? 1 : -1));
+    }, { passive: true });
+  })();
+
+  /* ═══════════════ Panel κράτησης ═══════════════ */
+
+  var bk = {
+    aptId: null, start: null, months: null, maxFree: 0,
+    viewY: 0, viewM: 0,             // πρώτος μήνας που εμφανίζεται
+    openedAt: 0, submitting: false
+  };
+  var dlg = $('#booking-dialog');
+  var form = $('#bk-form');
+  var mq = window.matchMedia('(min-width: 1000px)');
+
+  function curApt() { return findApt(bk.aptId); }
+  function aptBookings() { return state.bookings.filter(function (b) { return b.apartmentId === bk.aptId; }); }
+  function endISO() { return (bk.start && bk.months) ? L.addMonths(bk.start, bk.months) : null; }
+  function total() { var a = curApt(); return (a && a.price != null && bk.months) ? a.price * bk.months : null; }
+
+  function monthIndex(y, m) { return y * 12 + (m - 1); }
+  function viewBounds() {
+    var t = L.parseISO(state.today), w = L.parseISO(L.startWindow(state.today, RULES).latest);
+    return { min: monthIndex(t.y, t.m), max: monthIndex(w.y, w.m) };
+  }
+
+  function openBooking(aptId) {
+    bk.aptId = aptId; bk.start = null; bk.months = null; bk.maxFree = 0; bk.submitting = false;
+    bk.openedAt = Date.now();
+    $('#bk-result').hidden = true;
+    form.hidden = false;
+    showFormError(null);
+    clearFieldErrors();
+    populateAptSelect();
+    gotoFirstAvailableMonth();
+    refreshBookingUI();
+    openDialog(dlg);
+    // Φρέσκια διαθεσιμότητα κάθε φορά που ανοίγει το panel.
+    refreshAvailability().then(function (ok) {
+      if (!dlg.open) return;
+      if (!ok) { showFormError(['Δεν μπόρεσα να ανανεώσω τη διαθεσιμότητα. ', contactNote()]); }
+      revalidateSelection(true);
+      refreshBookingUI();
+    });
+  }
+
+  function populateAptSelect() {
+    var sel = $('#f-apt');
+    clear(sel);
+    state.apartments.forEach(function (a) {
+      var label = a.name + (a.price != null ? ' – ' + money(a.price) + ' / μήνα' : '');
+      if (!a.active) label += ' (μη διαθέσιμο)';
+      var o = el('option', { value: a.id, text: label });
+      if (!a.active) o.disabled = true;
+      sel.appendChild(o);
+    });
+    sel.value = bk.aptId;
+  }
+
+  function gotoFirstAvailableMonth() {
+    var first = L.firstAvailableStart(aptBookings(), bk.aptId, state.today, RULES) || L.startWindow(state.today, RULES).earliest;
+    var p = L.parseISO(first), b = viewBounds();
+    var idx = Math.max(b.min, monthIndex(p.y, p.m));
+    bk.viewY = Math.floor(idx / 12); bk.viewM = (idx % 12) + 1;
+  }
+
+  /** Αν η τρέχουσα επιλογή δεν ισχύει πια (π.χ. την πήρε άλλος), την αναιρεί. */
+  function revalidateSelection(silent) {
+    if (!bk.start) return;
+    var b = aptBookings();
+    var ok = L.isValidStart(b, bk.aptId, bk.start, state.today, RULES);
+    var max = ok ? L.maxFreeMonths(b, bk.aptId, bk.start, RULES.maxMonths) : 0;
+    if (!ok || max < 1) {
+      bk.start = null; bk.months = null; bk.maxFree = 0;
+      if (!silent) showFormError(['Οι ημερομηνίες που είχες επιλέξει δεν είναι πια διαθέσιμες. Διάλεξε άλλες.']);
+    } else {
+      bk.maxFree = max;
+      if (bk.months > max) bk.months = Math.max(RULES.minMonths, max);
+    }
+  }
+
+  function refreshBookingUI() {
+    renderCalendar();
+    syncForm();
+  }
+
+  /* ── Ημερολόγιο ── */
+
+  function renderCalendar() {
+    var apt = curApt();
+    $('#bk-apt-name').textContent = apt ? apt.name : '';
+    var wrap = $('#cal');
+    clear(wrap);
+    var two = mq.matches;
+    wrap.className = 'cal-months' + (two ? ' two' : '');
+    wrap.setAttribute('role', 'group');
+    wrap.setAttribute('aria-label', 'Ημερολόγιο διαθεσιμότητας');
+    var count = two ? 2 : 1;
+    var b = viewBounds(), cur = monthIndex(bk.viewY, bk.viewM);
+    $('#cal-prev').disabled = cur <= b.min;
+    $('#cal-next').disabled = cur + count - 1 >= b.max;
+
+    var bookings = aptBookings();
+    var end = endISO();
+    var names = [];
+    for (var k = 0; k < count; k++) {
+      var idx = cur + k, y = Math.floor(idx / 12), m = (idx % 12) + 1;
+      if (idx > b.max) break;
+      names.push(L.MONTHS_EL[m - 1] + ' ' + y);
+      wrap.appendChild(buildMonth(y, m, bookings, end));
+    }
+    $('#cal-range').textContent = names.join(' – ');
+  }
+
+  function buildMonth(y, m, bookings, end) {
+    var title = L.MONTHS_EL[m - 1] + ' ' + y;
+    var grid = el('div', { class: 'cal-grid' });
+    L.WEEKDAYS_EL.forEach(function (w) { grid.appendChild(el('span', { class: 'cal-wd', text: w, 'aria-hidden': 'true' })); });
+    var firstISO = L.toISO(y, m, 1);
+    for (var e = 0; e < L.weekdayMonFirst(firstISO); e++) grid.appendChild(el('span', { class: 'day day-empty', 'aria-hidden': 'true' }));
+    var dim = L.daysInMonth(y, m);
+    for (var d = 1; d <= dim; d++) grid.appendChild(buildDay(L.toISO(y, m, d), d, bookings, end));
+    return el('div', { class: 'cal-month', role: 'group', 'aria-label': title }, [el('div', { class: 'cal-month-title', text: title }), grid]);
+  }
+
+  var STATUS_TEXT = {
+    past: 'δεν είναι διαθέσιμη', closed: 'εκτός ορίου κρατήσεων', booked: 'κατειλημμένη',
+    short: 'ελεύθερη, αλλά όχι για πλήρη μήνα', free: 'ελεύθερη, επιλέξιμη έναρξη'
+  };
+
+  function buildDay(iso, dayNum, bookings, end) {
+    var st = L.dayStatus(bookings, bk.aptId, iso, state.today, RULES);
+    var cls = 'day ' + st, label = L.formatLong(iso) + ', ' + STATUS_TEXT[st], pressed = null;
+    if (bk.start) {
+      if (iso === bk.start) { cls += ' sel'; label = L.formatLong(iso) + ', επιλεγμένη έναρξη'; pressed = 'true'; }
+      else if (end && iso > bk.start && iso < end) { cls += ' in-range'; label = L.formatLong(iso) + ', μέσα στη διάρκεια του ενοικίου'; }
+      else if (end && iso === end) { cls += ' end-day'; label = L.formatLong(iso) + ', ημέρα παράδοσης (λήξη)'; }
+    }
+    var btn = el('button', {
+      class: cls, type: 'button', 'data-date': iso, 'aria-label': label, 'aria-pressed': pressed,
+      title: (end && iso === end) ? 'Ημέρα παράδοσης' : (st === 'short' ? 'Ελεύθερη, αλλά όχι για πλήρη μήνα' : null),
+      text: String(dayNum)
+    });
+    if (st === 'free') btn.addEventListener('click', function () { selectStart(iso); });
+    else btn.disabled = true;
+    return btn;
+  }
+
+  function selectStart(iso) {
+    var b = aptBookings();
+    bk.start = iso;
+    bk.maxFree = L.maxFreeMonths(b, bk.aptId, iso, RULES.maxMonths);
+    var prev = bk.months;
+    bk.months = (prev && prev <= bk.maxFree) ? prev : Math.min(Math.max(RULES.minMonths, 1), bk.maxFree);
+    showFormError(null);
+    refreshBookingUI();
+    var again = $('.day[data-date="' + iso + '"]', dlg);
+    if (again) again.focus({ preventScroll: true });
+  }
+
+  $('#cal-prev').addEventListener('click', function () { shiftView(-1); });
+  $('#cal-next').addEventListener('click', function () { shiftView(1); });
+  function shiftView(delta) {
+    var idx = monthIndex(bk.viewY, bk.viewM) + delta;
+    bk.viewY = Math.floor(idx / 12); bk.viewM = (idx % 12) + 1;
+    renderCalendar();
+  }
+  (mq.addEventListener ? mq.addEventListener.bind(mq, 'change') : mq.addListener.bind(mq))(function () { if (dlg.open) renderCalendar(); });
+
+  /* ── Σύνοψη και πεδία που υπολογίζονται ── */
+
+  function syncForm() {
+    var apt = curApt(), end = endISO(), tot = total();
+    $('#f-start').value = bk.start ? L.formatDMY(bk.start) : '';
+    $('#f-end').value = end ? L.formatDMY(end) : '';
+    $('#f-total').value = tot != null ? money(tot) + ' (ενδεικτικό)' : (bk.months ? 'Επικοινωνήστε μαζί μας' : '');
+
+    var sel = $('#f-months');
+    clear(sel);
+    for (var n = 1; n <= RULES.maxMonths; n++) {
+      if (n < RULES.minMonths) continue;
+      var o = el('option', { value: String(n), text: monthsLabel(n) });
+      if (bk.start && n > bk.maxFree) o.disabled = true;
+      sel.appendChild(o);
+    }
+    sel.disabled = !bk.start;
+    if (bk.months) sel.value = String(bk.months);
+    else sel.selectedIndex = -1;
+
+    var hint = $('#months-hint');
+    if (bk.start && bk.maxFree < RULES.maxMonths) {
+      hint.textContent = 'Μέχρι ' + (bk.maxFree === 1 ? '1 μήνα' : bk.maxFree + ' μήνες') + ' διαθέσιμο από ' + L.formatDMY(bk.start) + '.';
+    } else hint.textContent = '';
+
+    renderSummary(apt, end, tot);
+    $('#submit-btn').disabled = !(bk.start && bk.months && apt && apt.active) || bk.submitting;
+  }
+
+  function renderSummary(apt, end, tot) {
+    var box = $('#summary');
+    clear(box);
+    if (!bk.start || !bk.months) {
+      box.appendChild(document.createTextNode('Διάλεξε μια ελεύθερη ημερομηνία έναρξης από το ημερολόγιο.'));
+      return;
+    }
+    box.appendChild(el('p', { class: 'sum-line' }, [
+      'Από ', el('strong', { text: L.formatDMY(bk.start) }), ' έως ', el('strong', { text: L.formatDMY(end) }), ' · ', monthsLabel(bk.months)
+    ]));
+    if (apt.price != null) {
+      box.appendChild(el('p', { class: 'sum-line sum-total' }, [
+        money(apt.price) + ' / μήνα · Σύνολο ', el('strong', { text: money(tot) })
+      ]));
+      box.appendChild(el('p', { class: 'sum-note', text: 'Ενδεικτικό σύνολο ενοικίου. Η τελική συμφωνία γίνεται μαζί μου.' }));
+    } else {
+      box.appendChild(el('p', { class: 'sum-line', text: 'Τιμή: επικοινωνήστε μαζί μας.' }));
+    }
+    box.appendChild(el('p', { class: 'sum-note', text: 'Η ημερομηνία «έως» (' + L.formatDMY(end) + ') είναι η ημέρα παράδοσης: εκείνη τη μέρα το διαμέρισμα επιστρέφεται.' }));
+  }
+
+  $('#f-months').addEventListener('change', function (e) {
+    bk.months = parseInt(e.target.value, 10) || null;
+    refreshBookingUI();
+  });
+  $('#f-apt').addEventListener('change', function (e) {
+    bk.aptId = e.target.value; bk.start = null; bk.months = null; bk.maxFree = 0;
+    showFormError(null);
+    gotoFirstAvailableMonth();
+    refreshBookingUI();
+  });
+  $('#f-msg').addEventListener('input', function (e) { $('#msg-count').textContent = String(e.target.value.length); });
+
+  /* ── Έλεγχος φόρμας ── */
+
+  var EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+  function phoneOk(p) { return /^\+?\d{7,15}$/.test(p.replace(/[\s\-().]/g, '')); }
+
+  function setFieldError(name, msg) {
+    var p = $('[data-err="' + name + '"]', form);
+    if (!p) return;
+    p.textContent = msg || '';
+    var field = p.closest('.field');
+    if (field) field.classList.toggle('invalid', !!msg);
+  }
+  function clearFieldErrors() { $$('[data-err]', form).forEach(function (p) { setFieldError(p.getAttribute('data-err'), ''); }); }
+  form.addEventListener('input', function (e) {
+    var n = e.target.name;
+    if (n) setFieldError(n === 'consent' ? 'consent' : n, '');
+  });
+  form.addEventListener('change', function (e) { if (e.target.name === 'consent') setFieldError('consent', ''); });
+
+  function validate() {
+    var v = readForm(), errs = [];
+    function bad(name, msg, id) { errs.push({ name: name, msg: msg, id: id }); }
+    if (!v.firstName) bad('firstName', 'Συμπλήρωσε το όνομά σου.', 'f-first');
+    if (!v.lastName) bad('lastName', 'Συμπλήρωσε το επώνυμό σου.', 'f-last');
+    if (!v.email) bad('email', 'Συμπλήρωσε το email σου.', 'f-email');
+    else if (!EMAIL_RE.test(v.email)) bad('email', 'Το email δεν φαίνεται σωστό.', 'f-email');
+    if (!v.phone) bad('phone', 'Συμπλήρωσε ένα τηλέφωνο επικοινωνίας.', 'f-phone');
+    else if (!phoneOk(v.phone)) bad('phone', 'Το τηλέφωνο δεν φαίνεται σωστό (π.χ. +30 69X XXX XXXX).', 'f-phone');
+    if (v.guests !== '' && !(/^\d+$/.test(v.guests) && +v.guests >= 1 && +v.guests <= 20)) bad('guests', 'Δώσε αριθμό από 1 έως 20.', 'f-guests');
+    if (!v.consent) bad('consent', 'Χρειάζεται η συναίνεσή σου για να στείλεις το αίτημα.', 'f-consent');
+    clearFieldErrors();
+    errs.forEach(function (e) { setFieldError(e.name, e.msg); });
+    if (errs.length) { var f = document.getElementById(errs[0].id); if (f) f.focus(); }
+    return errs.length === 0;
+  }
+
+  function readForm() {
+    return {
+      firstName: $('#f-first').value.trim(), lastName: $('#f-last').value.trim(),
+      email: $('#f-email').value.trim(), phone: $('#f-phone').value.trim(),
+      guests: $('#f-guests').value.trim(), message: $('#f-msg').value.trim(),
+      website: $('#f-website').value, consent: $('#f-consent').checked
+    };
+  }
+
+  function showFormError(content) {
+    var box = $('#form-error');
+    clear(box);
+    if (!content) { box.hidden = true; return; }
+    content.forEach(function (c) { box.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
+    box.hidden = false;
+  }
+
+  /* ── Υποβολή ── */
+
+  function setLoading(on) {
+    bk.submitting = on;
+    var b = $('#submit-btn');
+    b.classList.toggle('is-loading', on);
+    b.disabled = on || !(bk.start && bk.months);
+    $('.btn-label', b).textContent = on ? 'Αποστολή…' : 'Στείλε το αίτημα';
+  }
+
+  function post(payload) {
+    var ctrl = ('AbortController' in window) ? new AbortController() : null;
+    var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 30000);
+    // Χωρίς custom headers: το text/plain αποφεύγει το CORS preflight που το Apps Script δεν υποστηρίζει.
+    return fetch(API, { method: 'POST', body: JSON.stringify(payload), redirect: 'follow', signal: ctrl ? ctrl.signal : undefined })
+      .then(function (r) { return r.json(); })
+      .then(function (j) { clearTimeout(timer); return j; }, function (e) { clearTimeout(timer); throw e; });
+  }
+
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (bk.submitting) return;
+    showFormError(null);
+    if (!bk.start || !bk.months) { showFormError(['Διάλεξε πρώτα ημερομηνία έναρξης και αριθμό μηνών.']); return; }
+    if (!validate()) return;
+    submitRequest();
+  });
+
+  function submitRequest() {
+    var apt = curApt(), start = bk.start, months = bk.months, end = endISO(), tot = total();
+    var v = readForm();
+    setLoading(true);
+
+    // Αν η φόρμα ολοκληρώθηκε πολύ γρήγορα (π.χ. αυτόματη συμπλήρωση), περιμένουμε λίγο (αντι-spam).
+    var wait = Math.max(0, CFG.minFormTimeMs + 100 - (Date.now() - bk.openedAt));
+    sleep(wait)
+      .then(refreshAvailability)
+      .then(function (ok) {
+        if (!ok) { throw { kind: 'network-check' }; }
+        if (!apt.active || !L.isRangeFree(aptBookings(), apt.id, start, end)) throw { kind: 'conflict' };
+        var payload = {
+          apartmentId: apt.id, start: start, months: months,
+          firstName: v.firstName, lastName: v.lastName, email: v.email, phone: v.phone,
+          guests: v.guests === '' ? null : +v.guests, message: v.message,
+          consent: true, website: v.website, elapsedMs: Date.now() - bk.openedAt
+        };
+        if (DEMO) {
+          return sleep(700).then(function () {
+            demoBookings.push({ apartmentId: apt.id, start: start, end: end });
+            return { ok: true, id: 'DEMO' };
+          });
+        }
+        return post(payload).catch(function () { return recoverUnreadablePost(apt.id, start, end); });
+      })
+      .then(function (res) {
+        if (res && res.ok) return onSuccess(apt, start, end, months, tot, res.id);
+        return onServerRejected(res || {});
+      })
+      .catch(function (err) {
+        if (err && err.kind === 'conflict') return onConflict();
+        if (err && err.kind === 'network-check') {
+          showFormError(['Δεν μπόρεσα να ελέγξω τη διαθεσιμότητα και γι\' αυτό δεν έστειλα το αίτημα. Δοκίμασε ξανά σε λίγο. ', contactNote()]);
+        } else {
+          showFormError(['Κάτι πήγε στραβά και το αίτημα ίσως δεν στάλθηκε. Δοκίμασε ξανά ή επικοινώνησε μαζί μου. ', contactNote()]);
+        }
+      })
+      .then(function () { setLoading(false); syncForm(); });
+  }
+
+  /**
+   * Ο browser μερικές φορές δεν μπορεί να διαβάσει την απάντηση του POST (redirect του Apps Script),
+   * ενώ το αίτημα έχει καταχωρηθεί. Ξαναφορτώνουμε τη διαθεσιμότητα και ελέγχουμε αν
+   * οι ημερομηνίες μας εμφανίζονται πλέον κατειλημμένες.
+   */
+  function recoverUnreadablePost(aptId, start, end) {
+    return sleep(1500).then(refreshAvailability).then(function (ok) {
+      if (!ok) throw new Error('unreadable');
+      var found = state.bookings.some(function (b) { return b.apartmentId === aptId && b.start === start && b.end === end; });
+      if (found) return { ok: true, id: null };
+      throw new Error('not recorded');
+    });
+  }
+
+  function onSuccess(apt, start, end, months, tot, id) {
+    form.hidden = true;
+    var box = $('#bk-result');
+    clear(box);
+    box.appendChild(el('h3', {}, [icon('check'), 'Το αίτημά σου στάλθηκε']));
+    box.appendChild(el('p', { text: 'Οι ημερομηνίες έχουν κρατηθεί προσωρινά για σένα και θα επικοινωνήσω μαζί σου σύντομα για επιβεβαίωση.' + (DEMO ? '' : ' Σου στείλαμε και email με τη σύνοψη.') }));
+    if (DEMO) box.appendChild(el('p', { class: 'hint', text: 'DEMO: δεν στάλθηκε πραγματικό αίτημα ή email.' }));
+    var rows = [['Διαμέρισμα', apt.name], ['Από', L.formatDMY(start)], ['Έως (παράδοση)', L.formatDMY(end)], ['Διάρκεια', monthsLabel(months)]];
+    if (tot != null) rows.push(['Ενδεικτικό σύνολο ενοικίου', money(tot)]);
+    if (id && id !== 'DEMO') rows.push(['Κωδικός αιτήματος', id]);
+    var dl = el('dl');
+    rows.forEach(function (r) { dl.appendChild(el('dt', { text: r[0] })); dl.appendChild(el('dd', { text: r[1] })); });
+    box.appendChild(dl);
+    box.appendChild(el('p', { class: 'hint', text: 'Δεν γίνεται καμία πληρωμή μέσω της ιστοσελίδας.' }));
+    box.appendChild(el('button', { class: 'btn btn-primary', type: 'button', 'data-close': '' }, ['Κλείσιμο']));
+    box.hidden = false;
+    box.focus();
+    form.reset();
+    $('#f-apt').value = bk.aptId;
+    $('#msg-count').textContent = '0';
+    bk.start = null; bk.months = null; bk.maxFree = 0;
+    refreshBookingUI();
+    updateCards();
+    return refreshAvailability().then(function () { if (dlg.open) refreshBookingUI(); });
+  }
+
+  function onConflict() {
+    // Τα στοιχεία της φόρμας μένουν· καθαρίζει μόνο η επιλογή ημερομηνιών.
+    bk.start = null; bk.months = null; bk.maxFree = 0;
+    showFormError(['Οι ημερομηνίες μόλις δεσμεύτηκαν από άλλον ενδιαφερόμενο. Διάλεξε άλλη ημερομηνία από το ημερολόγιο.']);
+    return refreshAvailability().then(function () { gotoFirstAvailableMonth(); refreshBookingUI(); });
+  }
+
+  function onServerRejected(res) {
+    var code = res.code;
+    if (code === 'CONFLICT') return onConflict();
+    var msg = res.message || 'Το αίτημα δεν έγινε δεκτό.';
+    if (code === 'RATE_LIMIT') msg = res.message || 'Έχεις ήδη στείλει αρκετά αιτήματα που περιμένουν απάντηση. Θα επικοινωνήσω μαζί σου σύντομα.';
+    showFormError([msg, ' ', contactNote()]);
+    return refreshAvailability().then(function () { if (dlg.open) refreshBookingUI(); });
+  }
+
+  /* ═══════════════ Υπόλοιπη σελίδα ═══════════════ */
+
+  function renderFaq() {
+    var items = (CFG.faq || []).filter(function (f) { return f.a && f.a.trim(); });
+    if (!items.length) return;
+    var list = $('#faq-list');
+    items.forEach(function (f) {
+      list.appendChild(el('details', {}, [el('summary', { text: f.q }), el('div', { class: 'faq-a' }, [el('p', { text: f.a })])]));
+    });
+    $('#faq').hidden = false;
+  }
+
+  function renderContact() {
+    var c = CFG.contact, ul = $('#contact-list');
+    function row(ic, label, href) {
+      var a = el('a', { href: href }, [icon(ic), label]);
+      if (href.indexOf('http') === 0) { a.target = '_blank'; a.rel = 'noopener noreferrer'; }
+      ul.appendChild(el('li', {}, [a]));
+    }
+    if (c.email) row('mail', c.email, 'mailto:' + c.email);
+    if (c.phone) row('phone', c.phone, 'tel:' + c.phone.replace(/[^\d+]/g, ''));
+    if (c.whatsapp) row('chat', 'WhatsApp', 'https://wa.me/' + c.whatsapp.replace(/\D/g, ''));
+  }
+
+  function observeReveal() {
+    var items = $$('.reveal');
+    if (!('IntersectionObserver' in window)) { items.forEach(function (n) { n.classList.add('in'); }); return; }
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (en) { if (en.isIntersecting) { en.target.classList.add('in'); io.unobserve(en.target); } });
+    }, { rootMargin: '0px 0px -8% 0px' });
+    items.forEach(function (n) { io.observe(n); });
+  }
+
+  function initChrome() {
+    $('#year').textContent = String(new Date().getFullYear());
+    var toggle = $('.nav-toggle'), nav = $('#site-nav');
+    toggle.addEventListener('click', function () {
+      var open = nav.classList.toggle('open');
+      toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+    nav.addEventListener('click', function (e) {
+      if (e.target.tagName === 'A') { nav.classList.remove('open'); toggle.setAttribute('aria-expanded', 'false'); }
+    });
+    var top = $('#to-top');
+    window.addEventListener('scroll', function () { top.hidden = window.scrollY < 700; }, { passive: true });
+    top.addEventListener('click', function () { window.scrollTo({ top: 0, behavior: 'smooth' }); });
+    if (DEMO) $('#demo-banner').hidden = false;
+  }
+
+  /* ═══════════════ Εκκίνηση ═══════════════ */
+
+  initChrome();
+  renderCards();
+  renderFaq();
+  renderContact();
+  observeReveal();
+  refreshAvailability();
+})();
