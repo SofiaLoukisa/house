@@ -135,11 +135,15 @@ button { font: inherit; color: inherit; }
 .apt-name { font-size: clamp(1.25rem, 2.6vw, 1.6rem); margin-bottom: .25rem; }
 .apt-area { display: flex; align-items: center; gap: .4rem; color: var(--ink-soft); font-size: .95rem; margin-bottom: 1rem; flex-wrap: wrap; }
 .apt-area a { font-size: .9rem; }
-.apt-price { margin: .25rem 0 1rem; }
-.price-num { font-family: var(--font-head); font-size: 2rem; font-weight: 700; color: var(--ink); }
-.price-unit { color: var(--ink-soft); }
-.price-note { display: block; font-size: .82rem; color: var(--ink-soft); }
-.price-ask { font-weight: 600; color: var(--ink-soft); }
+.apt-price { display: flex; align-items: center; gap: .5rem; margin: 0 0 1rem; color: var(--ink-soft); font-weight: 600; font-size: .95rem; }
+.apt-price .ico { color: var(--accent); }
+.info-card { display: flex; gap: 1rem; align-items: flex-start; background: var(--accent-tint); border-radius: var(--radius); padding: 1.1rem 1.25rem; margin: 0 0 2rem; max-width: 820px; }
+.info-card .ico { width: 1.6rem; height: 1.6rem; color: var(--accent); margin-top: .1rem; }
+.info-card strong { display: block; font-family: var(--font-head); font-size: 1.05rem; margin-bottom: .2rem; }
+.info-card p { margin: 0; color: var(--ink); font-size: .95rem; line-height: 1.55; }
+.info-card-compact { margin-bottom: 1.25rem; padding: .9rem 1rem; max-width: none; }
+.info-card-compact .ico { width: 1.35rem; height: 1.35rem; }
+.info-card-compact p { font-size: .9rem; }
 .apt-desc { color: var(--ink-soft); }
 .facts { list-style: none; padding: 0; margin: 0 0 1rem; display: flex; flex-wrap: wrap; gap: .5rem; }
 .facts li { display: inline-flex; align-items: center; gap: .4rem; background: var(--bg-alt); border-radius: 999px; padding: .3rem .8rem; font-size: .9rem; }

@@ -70,7 +70,14 @@
     <section id="apartments" class="section" aria-labelledby="apt-title">
       <div class="wrap">
         <h2 id="apt-title" class="section-title">Τα διαμερίσματα</h2>
-        <p class="section-lead">Επίλεξε τις ημερομηνίες που σε ενδιαφέρουν. Η τιμή που βλέπεις είναι η τιμή ανά μήνα.</p>
+        <p class="section-lead">Επίλεξε τις ημερομηνίες που σε ενδιαφέρουν.</p>
+        <div class="info-card">
+          <svg class="ico" aria-hidden="true"><use href="#i-phone"/></svg>
+          <div>
+            <strong>Πώς καθορίζεται η τιμή</strong>
+            <p>Διάλεξε τις ημερομηνίες που σε ενδιαφέρουν και στείλε το αίτημά σου. Ο υπεύθυνος του καταλύματος θα σε καλέσει στο τηλέφωνο που θα αφήσεις και θα σε ενημερώσει για τις τιμές ανά ημέρα, ώστε να συνεννοηθείτε μαζί.</p>
+          </div>
+        </div>
         <div id="apartment-list" class="apartment-list" aria-live="polite">
           <div class="skeleton-card" aria-hidden="true"></div>
           <div class="skeleton-card" aria-hidden="true"></div>
@@ -87,7 +94,7 @@
           <li><span class="step-num" aria-hidden="true">1</span><h3>Διάλεξε διαμέρισμα και έναρξη</h3><p>Άνοιξε το ημερολόγιο του διαμερίσματος και διάλεξε ελεύθερη ημερομηνία έναρξης.</p></li>
           <li><span class="step-num" aria-hidden="true">2</span><h3>Διάλεξε λήξη</h3><p>Διάλεξε την ημερομηνία λήξης, για όσες ημέρες χρειάζεσαι.</p></li>
           <li><span class="step-num" aria-hidden="true">3</span><h3>Στείλε το αίτημα</h3><p>Οι ημερομηνίες κρατούνται προσωρινά για σένα και δεν μπορεί να τις ζητήσει άλλος.</p></li>
-          <li><span class="step-num" aria-hidden="true">4</span><h3>Θα επικοινωνήσω μαζί σου</h3><p>Θα σου γράψω για επιβεβαίωση και για να κλείσουμε τη συμφωνία.</p></li>
+          <li><span class="step-num" aria-hidden="true">4</span><h3>Σε καλούμε για την τιμή</h3><p>Ο υπεύθυνος του καταλύματος σε καλεί στο τηλέφωνο που άφησες, σε ενημερώνει για τις τιμές ανά ημέρα και κλείνετε τη συμφωνία.</p></li>
         </ol>
         <p class="notice notice-strong">Δεν γίνεται καμία πληρωμή μέσω της ιστοσελίδας. Το site στέλνει μόνο αίτημα και η συμφωνία γίνεται απευθείας μεταξύ μας.</p>
       </div>
@@ -130,6 +137,13 @@
         </button>
       </header>
       <div class="modal-body">
+        <div class="info-card info-card-compact">
+          <svg class="ico" aria-hidden="true"><use href="#i-phone"/></svg>
+          <div>
+            <strong>Πώς καθορίζεται η τιμή</strong>
+            <p>Διάλεξε τις ημερομηνίες που σε ενδιαφέρουν και στείλε το αίτημά σου. Ο υπεύθυνος του καταλύματος θα σε καλέσει στο τηλέφωνο που θα αφήσεις και θα σε ενημερώσει για τις τιμές ανά ημέρα, ώστε να συνεννοηθείτε μαζί.</p>
+          </div>
+        </div>
         <div class="field bk-apt">
           <label for="f-apt">Διαμέρισμα</label>
           <select id="f-apt" name="apartment"></select>

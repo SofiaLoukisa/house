@@ -17,17 +17,16 @@ const post = (env, body) => J(env.ctx.doPost({ postData: { contents: JSON.string
 const tokenFor = (env, id, action) => env.ctx.makeToken_(id, action);
 const decide = (env, action, id, token) => env.ctx.doPost({ parameter: { decide: '1', action, id, token } }).getContent();
 
-test('επιτυχής υποβολή: γραμμή στο Sheet, τιμή από το Sheet (όχι από τον client), 2 emails', () => {
+test('επιτυχής υποβολή: γραμμή στο Sheet χωρίς τιμές, 2 emails με υπενθύμιση τηλεφωνικής συνεννόησης', () => {
   const env = loadCodeGs();
-  const r = req(env, { pricePerMonth: 1, total: 1 });   // ο client δεν καθορίζει τιμή
+  const r = req(env, { pricePerMonth: 1, total: 1 });   // τυχόν τιμή από τον client αγνοείται
   const res = post(env, r);
   assert.equal(res.ok, true);
   assert.match(res.id, /^PA-\d{8}-[A-Z0-9]{4}$/);
   const row = env.bookings.data[1];
   assert.equal(row[9], r.start); assert.equal(row[10], r.end); assert.equal(row[11], 90);
-  assert.equal(row[12], 450);                                      // από το tab «Διαμερίσματα»
-  assert.equal(row.length, 17);
-  assert.equal(row[14], 'Σε αναμονή');
+  assert.equal(row.length, 16);                                    // καμία στήλη τιμής
+  assert.equal(row[13], 'Σε αναμονή');
   assert.equal(env.outbox.length, 2);
   const [owner, visitor] = env.outbox;
   assert.equal(owner.to, 'motosolutionsbusiness@gmail.com');
@@ -36,6 +35,9 @@ test('επιτυχής υποβολή: γραμμή στο Sheet, τιμή απ�
   assert.match(owner.htmlBody, /action=confirm&amp;id=PA-/); assert.match(owner.htmlBody, /action=reject&amp;id=PA-/);
   assert.match(owner.body, /action=confirm&id=PA-/);                     // στο plain text οι σύνδεσμοι είναι καθαροί
   assert.match(owner.htmlBody, /✔ Επιβεβαίωση/); assert.ok(owner.body.length > 50);
+  assert.match(owner.htmlBody, /Να τον καλέσεις:<\/b> \+30 691 234 5678/); assert.match(owner.body, /ΝΑ ΤΟΝ ΚΑΛΕΣΕΙΣ: \+30 691 234 5678/);
+  assert.match(env.outbox[1].body, /θα σε καλέσει σύντομα στο τηλέφωνο που άφησες \(\+30 691 234 5678\).*τιμές ανά ημέρα/);
+  for (const m of env.outbox) assert.ok(!/€|Τιμή/.test(m.body + m.htmlBody), 'τιμή σε email');
   assert.equal(visitor.to, 'maria@example.com'); assert.equal(visitor.replyTo, 'motosolutionsbusiness@gmail.com');
   assert.match(visitor.subject, /^Λάβαμε το αίτημά σου/);
   assert.equal(env.lockHeld, false);
@@ -83,7 +85,7 @@ test('formula injection και HTML στα emails', () => {
   const res = post(env, req(env, { firstName: '=HYPERLINK("http://x")', lastName: '@evil', message: '=1+1 <script>alert(1)</script>' }));
   assert.equal(res.ok, true);
   const row = env.bookings.data[1];
-  assert.equal(row[4], "'=HYPERLINK(\"http://x\")"); assert.equal(row[5], "'@evil"); assert.equal(row[13], "'=1+1 <script>alert(1)</script>");
+  assert.equal(row[4], "'=HYPERLINK(\"http://x\")"); assert.equal(row[5], "'@evil"); assert.equal(row[12], "'=1+1 <script>alert(1)</script>");
   assert.equal(row[7], '+30 691 234 5678');                                    // τηλέφωνο +… χωρίς '
   const html = env.outbox[0].htmlBody;
   assert.ok(!html.includes('<script>')); assert.ok(html.includes('&lt;script&gt;'));
@@ -92,16 +94,17 @@ test('formula injection και HTML στα emails', () => {
 
 test('δημόσιο availability: χωρίς προσωπικά δεδομένα, μόνο μπλοκαρισμένες κρατήσεις', () => {
   const env = loadCodeGs({ bookings: [
-    ['M-1', '', 'karea', 'Καρέας', 'Νίκος', 'Χ', 'nikos@example.com', '6900000000', '', '2027-05-01', '2027-06-01', 31, '', 'κρυφό', 'Επιβεβαιωμένο', '', ''],
-    ['M-2', '', 'karea', 'Καρέας', 'Άλλος', 'Ψ', 'a@example.com', '6900000001', '', '2027-07-01', '2027-08-01', 31, '', '', 'Απορρίφθηκε', '', ''],
-    ['M-3', '', 'rentis', 'Ρέντης', '', '', '', '', '', new Date('2027-09-10T00:00:00+03:00'), '10/10/2027', '', '', '', 'Σε αναμονή', '', '']
+    ['M-1', '', 'karea', 'Καρέας', 'Νίκος', 'Χ', 'nikos@example.com', '6900000000', '', '2027-05-01', '2027-06-01', 31, 'κρυφό', 'Επιβεβαιωμένο', '', ''],
+    ['M-2', '', 'karea', 'Καρέας', 'Άλλος', 'Ψ', 'a@example.com', '6900000001', '', '2027-07-01', '2027-08-01', 31, '', 'Απορρίφθηκε', '', ''],
+    ['M-3', '', 'rentis', 'Ρέντης', '', '', '', '', '', new Date('2027-09-10T00:00:00+03:00'), '10/10/2027', '', '', 'Σε αναμονή', '', '']
   ] });
   post(env, req(env));
   const res = J(env.ctx.doGet({ parameter: { action: 'availability' } }));
   const text = JSON.stringify(res);
   assert.equal(res.ok, true);
   for (const secret of ['nikos', 'example.com', 'κρυφό', 'Μαρία', '6900', '+30']) assert.ok(!text.includes(secret), 'διαρροή: ' + secret);
-  assert.deepEqual(res.apartments.map(a => [a.id, a.pricePerMonth, a.active]), [['rentis', 450, true], ['karea', null, true], ['acharnon', 380, false]]);
+  assert.deepEqual(res.apartments, [{ id: 'rentis', active: true }, { id: 'karea', active: true }, { id: 'acharnon', active: false }]);   // καμία τιμή
+  assert.ok(!/price|τιμ/i.test(text));
   assert.equal(res.bookings.length, 3);   // M-1, M-3 (Date + dd/mm/yyyy), και το νέο αίτημα. Όχι το Απορρίφθηκε.
   assert.deepEqual(res.bookings.find(b => b.apartmentId === 'rentis' && b.start === '2027-09-10'), { apartmentId: 'rentis', start: '2027-09-10', end: '2027-10-10' });
   assert.deepEqual(Object.keys(res.bookings[0]).sort(), ['apartmentId', 'end', 'start']);
@@ -110,10 +113,10 @@ test('δημόσιο availability: χωρίς προσωπικά δεδομέν�
 test('χειροκίνητη επιβεβαιωμένη γραμμή (χωρίς email) μπλοκάρει και δεν στέλνει email', () => {
   const t = loadCodeGs().ctx.todayAthens();
   const ctx0 = loadCodeGs().ctx; const start = ctx0.addDays(t, 40);
-  const env = loadCodeGs({ bookings: [['', '', 'rentis', 'Ρέντης', 'Υπάρχων', '', '', '', '', start, ctx0.addDays(start, 180), 180, '', '', 'Επιβεβαιωμένο', '', '']] });
+  const env = loadCodeGs({ bookings: [['', '', 'rentis', 'Ρέντης', 'Υπάρχων', '', '', '', '', start, ctx0.addDays(start, 180), 180, '', 'Επιβεβαιωμένο', '', '']] });
   const r = post(env, req(env, { start: ctx0.addDays(start, 10), days: 30 }));
   assert.equal(r.code, 'CONFLICT');
-  env.ctx.onSheetEdit({ range: env.bookings.getRange(2, 15) });              // αλλαγή κατάστασης σε γραμμή χωρίς email
+  env.ctx.onSheetEdit({ range: env.bookings.getRange(2, 14) });              // αλλαγή κατάστασης σε γραμμή χωρίς email
   assert.equal(env.outbox.length, 0);
 });
 
@@ -122,15 +125,15 @@ test('onSheetEdit: στέλνει email ανά κατάσταση, μία φορ
   const id = post(env, req(env)).id; env.outbox.length = 0;
   const sh = env.bookings;
   // Επεξεργασία άλλης στήλης: τίποτα
-  env.ctx.onSheetEdit({ range: sh.getRange(2, 14) }); assert.equal(env.outbox.length, 0);
+  env.ctx.onSheetEdit({ range: sh.getRange(2, 13) }); assert.equal(env.outbox.length, 0);
   // Σημείωση προς επισκέπτη και μετά Επιβεβαίωση
-  sh.getRange(2, 16).setValue('Θα σε καλέσω αύριο.');
-  sh.getRange(2, 15).setValue('Επιβεβαιωμένο'); env.ctx.onSheetEdit({ range: sh.getRange(2, 15) });
+  sh.getRange(2, 15).setValue('Θα σε καλέσω αύριο.');
+  sh.getRange(2, 14).setValue('Επιβεβαιωμένο'); env.ctx.onSheetEdit({ range: sh.getRange(2, 14) });
   assert.equal(env.outbox.length, 1);
   assert.match(env.outbox[0].subject, /^Το αίτημά σου επιβεβαιώθηκε/); assert.match(env.outbox[0].htmlBody, /Θα σε καλέσω αύριο\./);
-  assert.match(sh.data[1][16], /^Επιβεβαιωμένο · \d\d\/\d\d\/\d{4} \d\d:\d\d$/);
-  env.ctx.onSheetEdit({ range: sh.getRange(2, 15) }); assert.equal(env.outbox.length, 1);       // διπλό: τίποτα
-  sh.getRange(2, 15).setValue('Ακυρώθηκε'); env.ctx.onSheetEdit({ range: sh.getRange(2, 15) });
+  assert.match(sh.data[1][15], /^Επιβεβαιωμένο · \d\d\/\d\d\/\d{4} \d\d:\d\d$/);
+  env.ctx.onSheetEdit({ range: sh.getRange(2, 14) }); assert.equal(env.outbox.length, 1);       // διπλό: τίποτα
+  sh.getRange(2, 14).setValue('Ακυρώθηκε'); env.ctx.onSheetEdit({ range: sh.getRange(2, 14) });
   assert.equal(env.outbox.length, 2); assert.match(env.outbox[1].subject, /^Ακύρωση αιτήματος/);
   assert.equal(env.lockHeld, false);
   // Ελευθερώθηκαν οι ημερομηνίες;
@@ -147,10 +150,10 @@ test('σύνδεσμοι email: token, δύο βήματα, καμία διπλ�
   assert.match(decide(env, 'confirm', id, 'bad'), /Μη έγκυρος σύνδεσμος/);
   // Βήμα 1 (GET): δείχνει φόρμα και ΔΕΝ αλλάζει τίποτα
   const page = get('confirm', tokenFor(env, id, 'confirm'));
-  assert.match(page, /Ναι, επιβεβαίωση/); assert.equal(env.bookings.data[1][14], 'Σε αναμονή'); assert.equal(env.outbox.length, 0);
+  assert.match(page, /Ναι, επιβεβαίωση/); assert.equal(env.bookings.data[1][13], 'Σε αναμονή'); assert.equal(env.outbox.length, 0);
   // Βήμα 2 (POST)
   assert.match(decide(env, 'confirm', id, tokenFor(env, id, 'confirm')), /επιβεβαιώθηκε και ο ενοικιαστής ενημερώθηκε/);
-  assert.equal(env.bookings.data[1][14], 'Επιβεβαιωμένο'); assert.equal(env.outbox.length, 1);
+  assert.equal(env.bookings.data[1][13], 'Επιβεβαιωμένο'); assert.equal(env.outbox.length, 1);
   assert.match(env.outbox[0].subject, /επιβεβαιώθηκε/);
   // Ξανά (και απόρριψη μετά την επιβεβαίωση): τίποτα να γίνει, κανένα email
   assert.match(decide(env, 'confirm', id, tokenFor(env, id, 'confirm')), /Δεν υπάρχει κάτι να γίνει/);
@@ -163,7 +166,7 @@ test('απόρριψη μέσω συνδέσμου: email ευγενικής ά�
   const env = loadCodeGs();
   const id = post(env, req(env)).id; env.outbox.length = 0;
   decide(env, 'reject', id, tokenFor(env, id, 'reject'));
-  assert.equal(env.bookings.data[1][14], 'Απορρίφθηκε'); assert.equal(env.outbox.length, 1);
+  assert.equal(env.bookings.data[1][13], 'Απορρίφθηκε'); assert.equal(env.outbox.length, 1);
   assert.match(env.outbox[0].subject, /^Σχετικά με το αίτημά σου/); assert.match(env.outbox[0].body, /αποδεσμευτεί/);
   assert.equal(J(env.ctx.doGet({ parameter: { action: 'availability' } })).bookings.length, 0);
 });
@@ -174,10 +177,10 @@ test('λήξη αναμονής: λήγει μόνο ό,τι ξεπέρασε τ
   const t = env.ctx.todayAthens();
   post(env, req(env, { start: env.ctx.addDays(t, 200), days: 30, email: 'b@example.com', phone: '+30 698 000 0000' }));
   env.bookings.data[1][1] = new Date(Date.now() - 4 * 86400000);                      // 4 ημέρες πριν > 3
-  env.bookings.data.push(['', '', 'karea', 'Καρέας', 'Χειροκίνητο', '', '', '', '', '2027-04-01', '2027-05-01', 30, '', '', 'Σε αναμονή', '', '']);
+  env.bookings.data.push(['', '', 'karea', 'Καρέας', 'Χειροκίνητο', '', '', '', '', '2027-04-01', '2027-05-01', 30, '', 'Σε αναμονή', '', '']);
   env.outbox.length = 0;
   assert.equal(env.ctx.expirePending(), 1);
-  assert.equal(env.bookings.data[1][14], 'Έληξε'); assert.equal(env.bookings.data[2][14], 'Σε αναμονή'); assert.equal(env.bookings.data[3][14], 'Σε αναμονή');
+  assert.equal(env.bookings.data[1][13], 'Έληξε'); assert.equal(env.bookings.data[2][13], 'Σε αναμονή'); assert.equal(env.bookings.data[3][13], 'Σε αναμονή');
   assert.equal(env.outbox.length, 1); assert.match(env.outbox[0].subject, /^Το αίτημά σου έληξε/); assert.match(env.outbox[0].body, /νέο αίτημα/);
   assert.equal(env.ctx.expirePending(), 0); assert.equal(env.outbox.length, 1);       // δεύτερο τρέξιμο: τίποτα
   assert.equal(env.lockHeld, false);
@@ -188,16 +191,16 @@ test('αποτυχία email: το αίτημα δεν χάνεται, δεν σ
   env.failMail = true;
   const res = post(env, req(env));
   assert.equal(res.ok, true);                                                         // το αίτημα καταγράφηκε
-  assert.equal(env.bookings.data[1][14], 'Σε αναμονή'); assert.ok(env.logs.some(l => /Αποτυχία email/.test(l)));
+  assert.equal(env.bookings.data[1][13], 'Σε αναμονή'); assert.ok(env.logs.some(l => /Αποτυχία email/.test(l)));
   const id = res.id;
   decide(env, 'confirm', id, tokenFor(env, id, 'confirm'));                           // η απόφαση περνά, το email αποτυγχάνει
-  assert.equal(env.bookings.data[1][14], 'Επιβεβαιωμένο');
-  assert.ok(!/Επιβεβαιωμένο/.test(env.bookings.data[1][16]));                          // ΔΕΝ σημειώθηκε ως ειδοποιημένο
-  assert.ok(env.bookings.notes['2,17']);
+  assert.equal(env.bookings.data[1][13], 'Επιβεβαιωμένο');
+  assert.ok(!/Επιβεβαιωμένο/.test(env.bookings.data[1][15]));                          // ΔΕΝ σημειώθηκε ως ειδοποιημένο
+  assert.ok(env.bookings.notes['2,16']);
   env.failMail = false;
   env.ctx.retryFailedNotifications();
   assert.equal(env.outbox.length, 1); assert.match(env.outbox[0].subject, /επιβεβαιώθηκε/);
-  assert.match(env.bookings.data[1][16], /^Επιβεβαιωμένο · /); assert.ok(!env.bookings.notes['2,17']);
+  assert.match(env.bookings.data[1][15], /^Επιβεβαιωμένο · /); assert.ok(!env.bookings.notes['2,16']);
   env.ctx.retryFailedNotifications(); assert.equal(env.outbox.length, 1);
 });
 

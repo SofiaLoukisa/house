@@ -46,10 +46,6 @@
     return s;
   }
 
-  function money(n) {
-    return (Math.round(n * 100) / 100).toLocaleString('el-GR', { minimumFractionDigits: 0, maximumFractionDigits: 2 }) + ' €';
-  }
-
   function daysLabel(n) { return n === 1 ? '1 ημέρα' : n + ' ημέρες'; }
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
@@ -85,7 +81,6 @@
     today: L.todayAthens(),
     apartments: CFG.apartments.map(function (a) {
       var c = Object.assign({}, a);
-      c.price = (typeof a.fallbackPricePerMonth === 'number') ? a.fallbackPricePerMonth : null;
       c.active = true;
       return c;
     }),
@@ -103,9 +98,9 @@
     return {
       ok: true,
       apartments: [
-        { id: 'rentis', pricePerMonth: 450, active: true },
-        { id: 'karea', pricePerMonth: 320, active: true },
-        { id: 'acharnon', pricePerMonth: 400, active: true }
+        { id: 'rentis', active: true },
+        { id: 'karea', active: true },
+        { id: 'acharnon', active: true }
       ],
       bookings: demoBookings.slice()
     };
@@ -130,8 +125,6 @@
       var api = byId[apt.id];
       if (!api) { apt.active = false; return; }
       apt.active = api.active !== false;
-      if (typeof api.pricePerMonth === 'number' && api.pricePerMonth > 0) apt.price = api.pricePerMonth;
-      else apt.price = (typeof apt.fallbackPricePerMonth === 'number') ? apt.fallbackPricePerMonth : null;
     });
     state.bookings = (data.bookings || []).filter(function (b) {
       return b && L.parseISO(b.start) && L.parseISO(b.end) && b.start < b.end;
@@ -169,7 +162,7 @@
 
   /* ═══════════════ Κάρτες διαμερισμάτων ═══════════════ */
 
-  var cardRefs = {};   // id -> {badge, price, btn}
+  var cardRefs = {};   // id -> {badge, btn}
 
   function buildGallery(apt) {
     var photos = normPhotos(apt);
@@ -223,7 +216,7 @@
 
   function buildCard(apt) {
     var badge = el('span', { class: 'badge badge-none', text: 'Έλεγχος διαθεσιμότητας…' });
-    var price = el('div', { class: 'apt-price', 'aria-busy': 'true' }, [el('span', { class: 'price-unit', text: '…' })]);
+    var price = el('p', { class: 'apt-price' }, [icon('phone'), 'Τιμή κατόπιν τηλεφωνικής συνεννόησης']);
     var btn = el('button', { class: 'btn btn-primary', type: 'button', onclick: function () { openBooking(apt.id); } }, ['Δες διαθεσιμότητα & κάνε αίτημα']);
 
     var area = el('p', { class: 'apt-area' }, [icon('pin'), el('span', { text: apt.area })]);
@@ -250,7 +243,7 @@
     }
     body.appendChild(el('div', { class: 'apt-cta' }, [btn]));
 
-    cardRefs[apt.id] = { badge: badge, price: price, btn: btn };
+    cardRefs[apt.id] = { badge: badge, btn: btn };
     return el('article', { class: 'apt-card reveal', 'aria-label': apt.name }, [buildGallery(apt), body]);
   }
 
@@ -280,18 +273,6 @@
     state.apartments.forEach(function (apt) {
       var r = cardRefs[apt.id];
       if (!r) return;
-      clear(r.price); r.price.removeAttribute('aria-busy');
-      if (state.loading) {
-        r.price.setAttribute('aria-busy', 'true');
-        r.price.appendChild(el('span', { class: 'price-unit', text: '…' }));
-      } else if (apt.price != null) {
-        r.price.appendChild(el('span', { class: 'price-num', text: money(apt.price) }));
-        r.price.appendChild(el('span', { class: 'price-unit', text: ' / μήνα' }));
-        r.price.appendChild(el('span', { class: 'price-note', text: 'Τιμή ανά μήνα' }));
-      } else {
-        r.price.appendChild(el('span', { class: 'price-ask', text: 'Τιμή: επικοινωνήστε μαζί μας' }));
-      }
-
       var cls = 'badge badge-none', text = 'Έλεγχος διαθεσιμότητας…', canBook = false;
       if (state.loadError && !state.loaded) { text = 'Η διαθεσιμότητα δεν φορτώθηκε'; }
       else if (!state.loading) {
@@ -412,7 +393,7 @@
     var sel = $('#f-apt');
     clear(sel);
     state.apartments.forEach(function (a) {
-      var label = a.name + (a.price != null ? ' – ' + money(a.price) + ' / μήνα' : '');
+      var label = a.name;
       if (!a.active) label += ' (μη διαθέσιμο)';
       var o = el('option', { value: a.id, text: label });
       if (!a.active) o.disabled = true;
@@ -561,11 +542,11 @@
       hint.textContent = 'Διάλεξε τώρα την ημερομηνία λήξης στο ημερολόγιο (έως ' + L.formatDMY(me) + (blocked ? ', γιατί μετά υπάρχει άλλη κράτηση' : '') + ').';
     } else hint.textContent = '';
 
-    renderSummary(apt, n);
+    renderSummary(n);
     $('#submit-btn').disabled = !(bk.start && bk.end && apt && apt.active) || bk.submitting;
   }
 
-  function renderSummary(apt, n) {
+  function renderSummary(n) {
     var box = $('#summary');
     clear(box);
     if (!bk.start) {
@@ -580,12 +561,6 @@
     box.appendChild(el('p', { class: 'sum-line' }, [
       'Από ', el('strong', { text: L.formatDMY(bk.start) }), ' έως ', el('strong', { text: L.formatDMY(bk.end) }), ' · ', daysLabel(n)
     ]));
-    if (apt.price != null) {
-      box.appendChild(el('p', { class: 'sum-line sum-total' }, ['Τιμή: ', el('strong', { text: money(apt.price) }), ' / μήνα']));
-      box.appendChild(el('p', { class: 'sum-note', text: 'Η τιμή αφορά ένα μήνα ενοικίασης. Την τελική συμφωνία για τη διάρκεια που ζητάς την κάνουμε μαζί.' }));
-    } else {
-      box.appendChild(el('p', { class: 'sum-line', text: 'Τιμή: επικοινωνήστε μαζί μας.' }));
-    }
     box.appendChild(el('p', { class: 'sum-note', text: 'Η ημερομηνία «έως» (' + L.formatDMY(bk.end) + ') είναι η ημέρα παράδοσης: εκείνη τη μέρα το διαμέρισμα επιστρέφεται.' }));
   }
 
@@ -735,10 +710,9 @@
     var box = $('#bk-result');
     clear(box);
     box.appendChild(el('h3', {}, [icon('check'), 'Το αίτημά σου στάλθηκε']));
-    box.appendChild(el('p', { text: 'Οι ημερομηνίες έχουν κρατηθεί προσωρινά για σένα και θα επικοινωνήσω μαζί σου σύντομα για επιβεβαίωση.' + (DEMO ? '' : ' Σου στείλαμε και email με τη σύνοψη.') }));
+    box.appendChild(el('p', { text: 'Οι ημερομηνίες έχουν κρατηθεί προσωρινά για σένα. Ο υπεύθυνος του καταλύματος θα σε καλέσει σύντομα στο τηλέφωνο που άφησες, για να σε ενημερώσει για τις τιμές ανά ημέρα και να συνεννοηθείτε.' + (DEMO ? '' : ' Σου στείλαμε και email με τη σύνοψη.') }));
     if (DEMO) box.appendChild(el('p', { class: 'hint', text: 'Δοκιμαστική λειτουργία: δεν στάλθηκε πραγματικό αίτημα ή email.' }));
     var rows = [['Διαμέρισμα', apt.name], ['Από', L.formatDMY(start)], ['Έως (παράδοση)', L.formatDMY(end)], ['Διάρκεια', daysLabel(n)]];
-    if (apt.price != null) rows.push(['Τιμή', money(apt.price) + ' / μήνα']);
     if (id && id !== 'DEMO') rows.push(['Κωδικός αιτήματος', id]);
     var dl = el('dl');
     rows.forEach(function (r) { dl.appendChild(el('dt', { text: r[0] })); dl.appendChild(el('dd', { text: r[1] })); });
@@ -767,7 +741,7 @@
     var code = res.code;
     if (code === 'CONFLICT') return onConflict();
     var msg = res.message || 'Το αίτημα δεν έγινε δεκτό.';
-    if (code === 'RATE_LIMIT') msg = res.message || 'Έχεις ήδη στείλει αρκετά αιτήματα που περιμένουν απάντηση. Θα επικοινωνήσω μαζί σου σύντομα.';
+    if (code === 'RATE_LIMIT') msg = res.message || 'Έχεις ήδη στείλει αρκετά αιτήματα που περιμένουν απάντηση. Θα επικοινωνήσουμε μαζί σου σύντομα.';
     showFormError([msg, ' ', contactNote()]);
     return refreshAvailability().then(function () { if (dlg.open) refreshBookingUI(); });
   }

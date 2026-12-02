@@ -60,14 +60,14 @@ var BLOCKING_STATUSES = [ST_PENDING, ST_CONFIRMED];
 /** Στήλες του tab «Κρατήσεις» (αρίθμηση από το 1). */
 var COL = {
   id: 1, requested: 2, aptId: 3, aptName: 4, first: 5, last: 6, email: 7, phone: 8, guests: 9,
-  start: 10, end: 11, days: 12, price: 13, message: 14, status: 15, note: 16, notified: 17
+  start: 10, end: 11, days: 12, message: 13, status: 14, note: 15, notified: 16
 };
-var NUM_COLS = 17;
+var NUM_COLS = 16;
 var BOOKING_HEADERS = ['ID', 'Ημ/νία αιτήματος', 'Διαμέρισμα (id)', 'Διαμέρισμα (όνομα)', 'Όνομα', 'Επώνυμο', 'Email',
-  'Τηλέφωνο', 'Άτομα', 'Έναρξη', 'Λήξη', 'Ημέρες', 'Τιμή ανά μήνα', 'Μήνυμα', 'Κατάσταση',
+  'Τηλέφωνο', 'Άτομα', 'Έναρξη', 'Λήξη', 'Ημέρες', 'Μήνυμα', 'Κατάσταση',
   'Σημείωση προς επισκέπτη', 'Τελευταία ειδοποίηση'];
 
-/** Τα διαμερίσματα που δημιουργεί η setup() στο tab «Διαμερίσματα» (η τιμή μένει κενή). */
+/** Τα διαμερίσματα που δημιουργεί η setup() στο tab «Διαμερίσματα». Δεν υπάρχουν τιμές: συμφωνούνται τηλεφωνικά. */
 var DEFAULT_APARTMENTS = [
   { id: 'rentis', name: 'Ισόγειο διαμέρισμα 2 υπνοδωματίων – Άγιος Ιωάννης Ρέντης', area: 'Άγιος Ιωάννης Ρέντης' },
   { id: 'karea', name: 'Γκαρσονιέρα στον Καρέα', area: 'Καρέας' },
@@ -340,17 +340,12 @@ function apartmentsSheet_() {
   return sh;
 }
 
-function parsePrice_(v) {
-  if (typeof v === 'string') v = parseFloat(v.replace(/\s/g, '').replace('€', '').replace(',', '.'));
-  return (typeof v === 'number' && isFinite(v) && v > 0) ? v : null;
-}
-
-/** Διαβάζει το tab «Διαμερίσματα»: [{id, name, area, price|null, active}] */
+/** Διαβάζει το tab «Διαμερίσματα» (id, Όνομα, Ενεργό): [{id, name, area, active}] */
 function readApartments() {
   var sh = apartmentsSheet_();
   var last = sh.getLastRow();
   if (last < 2) return [];
-  var rows = sh.getRange(2, 1, last - 1, 4).getValues();
+  var rows = sh.getRange(2, 1, last - 1, 3).getValues();
   var out = [];
   rows.forEach(function (r) {
     var id = String(r[0] || '').trim();
@@ -359,8 +354,7 @@ function readApartments() {
     DEFAULT_APARTMENTS.forEach(function (d) { if (d.id === id) def = d; });
     out.push({
       id: id, name: String(r[1] || (def ? def.name : id)), area: def ? def.area : '',
-      price: parsePrice_(r[2]),
-      active: String(r[3] == null ? '' : r[3]).trim().toUpperCase() !== 'ΟΧΙ'   // μόνο το «ΟΧΙ» απενεργοποιεί
+      active: String(r[2] == null ? '' : r[2]).trim().toUpperCase() !== 'ΟΧΙ'   // μόνο το «ΟΧΙ» απενεργοποιεί
     });
   });
   return out;
@@ -399,7 +393,6 @@ function rowToObject_(r, rowNum) {
     firstName: unSheetSafe(r[COL.first - 1]), lastName: unSheetSafe(r[COL.last - 1]),
     email: String(r[COL.email - 1] || '').trim(), phone: unSheetSafe(r[COL.phone - 1]),
     guests: r[COL.guests - 1], start: start, end: end, days: (start && end) ? diffDays(start, end) : '',
-    price: parsePrice_(r[COL.price - 1]),
     message: unSheetSafe(r[COL.message - 1]),
     status: String(r[COL.status - 1] || '').trim(),
     note: unSheetSafe(r[COL.note - 1]),
@@ -461,11 +454,11 @@ function doPost(e) {
   }
 }
 
-/** Δημόσια διαθεσιμότητα: ΜΟΝΟ τιμές και μπλοκαρισμένες ημερομηνίες, κανένα προσωπικό στοιχείο. */
+/** Δημόσια διαθεσιμότητα: ΜΟΝΟ ποια διαμερίσματα είναι ενεργά και οι μπλοκαρισμένες ημερομηνίες, κανένα προσωπικό στοιχείο. */
 function availability_() {
   return {
     ok: true,
-    apartments: readApartments().map(function (a) { return { id: a.id, pricePerMonth: a.price, active: a.active }; }),
+    apartments: readApartments().map(function (a) { return { id: a.id, active: a.active }; }),
     bookings: blockingBookings_(readAllBookings())
   };
 }
@@ -495,7 +488,7 @@ function submitBooking(raw) {
           var phoneCell = /^\+\d/.test(req.phone) ? req.phone : sheetSafe(req.phone);
           var now = new Date();
           var rowVals = [id, now, apt.id, sheetSafe(apt.name), sheetSafe(req.firstName), sheetSafe(req.lastName), req.email,
-            phoneCell, req.guests, req.start, req.end, req.days, apt.price != null ? apt.price : '',
+            phoneCell, req.guests, req.start, req.end, req.days,
             sheetSafe(req.message), ST_PENDING, '', ''];
           var sh = bookingsSheet_();
           var rowNum = sh.getLastRow() + 1;
@@ -743,7 +736,6 @@ function expirePending() {
 //  EMAILS
 // ════════════════════════════════════════════════════════════════
 
-function money_(n) { return n == null || n === '' ? '' : (Math.round(n * 100) / 100).toString().replace('.', ',') + ' €'; }
 
 function nl2br_(s) { return escapeHtml(s).replace(/\n/g, '<br>'); }
 
@@ -755,7 +747,6 @@ function daysText_(n) { return n == 1 ? '1 ημέρα' : n + ' ημέρες'; }
 function summaryRows_(r) {
   var rows = [['Διαμέρισμα', r.aptName],
     ['Έναρξη', formatDMY(r.start)], ['Λήξη (ημέρα παράδοσης)', formatDMY(r.end)], ['Διάρκεια', daysText_(r.days)]];
-  if (r.price != null) rows.push(['Τιμή (ανά μήνα)', money_(r.price) + ' / μήνα']);
   rows.push(['Κωδικός αιτήματος', r.id]);
   return rows;
 }
@@ -807,6 +798,7 @@ function sendOwnerEmail_(r) {
     '<p style="margin:0 0 8px;color:#55616a">Ημερομηνία αιτήματος: ' + escapeHtml(requested) + '</p>' +
     tableHtml_(rows) + '<h3 style="margin:20px 0 0;font-size:16px">Στοιχεία επισκέπτη</h3>' + tableHtml_(contact) +
     (r.message ? '<h3 style="margin:20px 0 6px;font-size:16px">Μήνυμα</h3><p style="margin:0 0 16px;background:#faf7f2;padding:12px;border-radius:8px;line-height:1.5">' + nl2br_(r.message) + '</p>' : '') +
+    '<p style="margin:20px 0 12px;background:#f3e1d8;padding:12px;border-radius:8px;line-height:1.5"><b>Να τον καλέσεις:</b> ' + escapeHtml(r.phone) + '<br>Για να συμφωνήσετε την τιμή ανά ημέρα. Στο site δεν εμφανίζονται τιμές.</p>' +
     '<p style="margin:20px 0 8px">Οι ημερομηνίες είναι ήδη κρατημένες προσωρινά. Απόφαση:</p>' +
     buttonHtml_(confirmUrl, '✔ Επιβεβαίωση', '#2f6b4f') + buttonHtml_(rejectUrl, '✖ Απόρριψη', '#b3261e') +
     '<p style="margin:16px 0 0;font-size:13px"><a href="' + escapeHtml(sheetUrl_()) + '" style="color:#9c4a2b">Άνοιγμα του Google Sheet</a> · ' +
@@ -814,7 +806,7 @@ function sendOwnerEmail_(r) {
     'Αν δεν αποφασίσεις μέσα σε ' + PENDING_EXPIRY_DAYS + ' ημέρες, το αίτημα λήγει αυτόματα και οι ημερομηνίες ελευθερώνονται. Αν απαντήσεις σε αυτό το email, η απάντηση πηγαίνει στον επισκέπτη.');
 
   var text = 'ΝΕΟ ΑΙΤΗΜΑ ΕΝΟΙΚΙΑΣΗΣ\nΗμερομηνία αιτήματος: ' + requested + '\n\n' + tableText_(rows) + '\n\nΣτοιχεία επισκέπτη\n' + tableText_(contact) +
-    (r.message ? '\n\nΜήνυμα:\n' + r.message : '') + '\n\n✔ Επιβεβαίωση: ' + confirmUrl + '\n✖ Απόρριψη: ' + rejectUrl +
+    (r.message ? '\n\nΜήνυμα:\n' + r.message : '') + '\n\nΝΑ ΤΟΝ ΚΑΛΕΣΕΙΣ: ' + r.phone + ' (για να συμφωνήσετε την τιμή ανά ημέρα· στο site δεν εμφανίζονται τιμές)\n\n✔ Επιβεβαίωση: ' + confirmUrl + '\n✖ Απόρριψη: ' + rejectUrl +
     '\n\nGoogle Sheet: ' + sheetUrl_() + '\nΑν δεν αποφασίσεις σε ' + PENDING_EXPIRY_DAYS + ' ημέρες, το αίτημα λήγει αυτόματα.';
 
   MailApp.sendEmail({ to: OWNER_EMAIL, subject: subject, body: text, htmlBody: html, name: SENDER_NAME, replyTo: r.email });
@@ -829,12 +821,13 @@ function sendVisitorEmail_(type, r) {
 
   if (type === 'received') {
     title = 'Λάβαμε το αίτημά σου';
-    lines = ['Ευχαριστώ για το ενδιαφέρον! Λάβαμε το αίτημά σου και οι ημερομηνίες έχουν κρατηθεί προσωρινά για σένα.',
-      'Θα επικοινωνήσω μαζί σου σύντομα. Αν δεν υπάρξει απόφαση μέσα σε ' + PENDING_EXPIRY_DAYS + ' ημέρες, το αίτημα λήγει αυτόματα και οι ημερομηνίες ελευθερώνονται.'];
+    lines = ['Ευχαριστούμε για το ενδιαφέρον! Λάβαμε το αίτημά σου και οι ημερομηνίες έχουν κρατηθεί προσωρινά για σένα.',
+      'Ο υπεύθυνος του καταλύματος θα σε καλέσει σύντομα στο τηλέφωνο που άφησες (' + r.phone + ') και θα σε ενημερώσει για τις τιμές ανά ημέρα, ώστε να συνεννοηθείτε.',
+      'Αν δεν υπάρξει απόφαση μέσα σε ' + PENDING_EXPIRY_DAYS + ' ημέρες, το αίτημα λήγει αυτόματα και οι ημερομηνίες ελευθερώνονται.'];
   } else if (type === 'confirmed') {
     title = 'Το αίτημά σου επιβεβαιώθηκε';
     lines = ['Το αίτημά σου επιβεβαιώθηκε.'];
-    afterTable = ['Θα επικοινωνήσω μαζί σου για να κανονίσουμε τη συμφωνία και την παράδοση του διαμερίσματος. Μπορείς και εσύ να επικοινωνήσεις απευθείας μαζί μου:'];
+    afterTable = ['Θα επικοινωνήσουμε μαζί σου για να κανονίσουμε τη συμφωνία, την τιμή και την παράδοση του διαμερίσματος. Μπορείς και εσύ να επικοινωνήσεις απευθείας μαζί μας:'];
   } else if (type === 'rejected') {
     title = 'Σχετικά με το αίτημά σου';
     lines = ['Σε ευχαριστώ για το ενδιαφέρον. Δυστυχώς δεν μπορώ να ολοκληρώσω το αίτημά σου για τις συγκεκριμένες ημερομηνίες και οι ημερομηνίες έχουν αποδεσμευτεί.'];
@@ -913,16 +906,15 @@ function setup() {
     sh.getRange(2, c, maxRows - 1, 1).setNumberFormat('@');
   });
   sh.getRange(2, COL.requested, maxRows - 1, 1).setNumberFormat('dd/mm/yyyy hh:mm');
-  sh.getRange(2, COL.price, maxRows - 1, 1).setNumberFormat('#,##0.00 "€"');
 
-  var widths = [150, 130, 110, 260, 110, 130, 210, 140, 60, 100, 100, 70, 100, 300, 130, 260, 190];
+  var widths = [150, 130, 110, 260, 110, 130, 210, 140, 60, 100, 100, 70, 300, 130, 260, 190];
   widths.forEach(function (w, i) { sh.setColumnWidth(i + 1, w); });
 
   var statusRange = sh.getRange(2, COL.status, maxRows - 1, 1);
   statusRange.setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(STATUSES, true).setAllowInvalid(false).build());
 
   var all = sh.getRange(2, 1, maxRows - 1, NUM_COLS);
-  var statusCol = 'O';   // COL.status = 15 = στήλη O
+  var statusCol = 'N';   // COL.status = 14 = στήλη N
   sh.setConditionalFormatRules([
     SpreadsheetApp.newConditionalFormatRule().whenFormulaSatisfied('=$' + statusCol + '2="' + ST_PENDING + '"').setBackground('#fde8cc').setRanges([all]).build(),
     SpreadsheetApp.newConditionalFormatRule().whenFormulaSatisfied('=$' + statusCol + '2="' + ST_CONFIRMED + '"').setBackground('#d7efe0').setRanges([all]).build(),
@@ -932,17 +924,15 @@ function setup() {
   // ── Tab «Διαμερίσματα» ──
   var ap = ss.getSheetByName(SHEET_APTS);
   if (!ap) ap = ss.insertSheet(SHEET_APTS);
-  ap.getRange(1, 1, 1, 4).setValues([['id', 'Όνομα', 'Τιμή ανά μήνα (€)', 'Ενεργό (ΝΑΙ/ΟΧΙ)']])
+  ap.getRange(1, 1, 1, 3).setValues([['id', 'Όνομα', 'Ενεργό (ΝΑΙ/ΟΧΙ)']])
     .setFontWeight('bold').setBackground('#9c4a2b').setFontColor('#ffffff');
   ap.setFrozenRows(1);
   if (ap.getLastRow() < 2) {
-    ap.getRange(2, 1, DEFAULT_APARTMENTS.length, 4).setValues(DEFAULT_APARTMENTS.map(function (a) { return [a.id, a.name, '', 'ΝΑΙ']; }));
+    ap.getRange(2, 1, DEFAULT_APARTMENTS.length, 3).setValues(DEFAULT_APARTMENTS.map(function (a) { return [a.id, a.name, 'ΝΑΙ']; }));
   }
   ap.getRange(2, 1, 50, 2).setNumberFormat('@');
-  ap.getRange(2, 3, 50, 1).setNumberFormat('#,##0.00').setDataValidation(
-    SpreadsheetApp.newDataValidation().requireNumberGreaterThan(0).setAllowInvalid(false).setHelpText('Γράψε την τιμή ανά μήνα, μόνο αριθμό (π.χ. 450).').build());
-  ap.getRange(2, 4, 50, 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(['ΝΑΙ', 'ΟΧΙ'], true).setAllowInvalid(false).build());
-  [100, 420, 150, 150].forEach(function (w, i) { ap.setColumnWidth(i + 1, w); });
+  ap.getRange(2, 3, 50, 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(['ΝΑΙ', 'ΟΧΙ'], true).setAllowInvalid(false).build());
+  [100, 420, 150].forEach(function (w, i) { ap.setColumnWidth(i + 1, w); });
 
   // ── Μυστικό για τους συνδέσμους Επιβεβαίωση/Απόρριψη ──
   var props = PropertiesService.getScriptProperties();
@@ -956,6 +946,6 @@ function setup() {
   ScriptApp.newTrigger('onSheetEdit').forSpreadsheet(ss).onEdit().create();
   ScriptApp.newTrigger('expirePending').timeBased().everyHours(1).create();
 
-  ss.toast('Η εγκατάσταση ολοκληρώθηκε. Συμπλήρωσε τις τιμές στο tab «' + SHEET_APTS + '» και κάνε Deploy ως Web app.', 'Solution Apartments', 15);
+  ss.toast('Η εγκατάσταση ολοκληρώθηκε. Τώρα κάνε Deploy ως Web app.', 'Solution Apartments', 15);
   Logger.log('setup ολοκληρώθηκε.');
 }
