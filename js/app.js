@@ -97,18 +97,9 @@
 
   /* ═══════════════ Δεδομένα: API ή demo ═══════════════ */
 
-  var demoBookings = null;
+  // Δοκιμαστική λειτουργία: καμία προκατειλημμένη ημερομηνία. Μόνο ό,τι «κλείσεις» στη συγκεκριμένη επίσκεψη.
+  var demoBookings = [];
   function demoData() {
-    var t = state.today;
-    if (!demoBookings) {
-      var a = L.addDays(t, 35), b = L.addDays(t, 8), c = L.addDays(t, 70), d = L.addDays(t, -20);
-      demoBookings = [
-        { apartmentId: 'rentis', start: a, end: L.addMonths(a, 2) },
-        { apartmentId: 'karea', start: b, end: L.addMonths(b, 1) },
-        { apartmentId: 'karea', start: c, end: L.addMonths(c, 3) },
-        { apartmentId: 'acharnon', start: d, end: L.addMonths(d, 2) }
-      ];
-    }
     return {
       ok: true,
       apartments: [
