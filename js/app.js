@@ -1,5 +1,5 @@
 /*
- * Petros Apartments – διεπαφή (UI).
+ * Solution Apartments – διεπαφή (UI).
  * Η λογική ημερομηνιών βρίσκεται στο booking-logic.js και τα δεδομένα στο config.js.
  * Όλα τα κείμενα που προέρχονται από τον χρήστη ή το API μπαίνουν στη σελίδα με
  * textContent (ποτέ innerHTML), ώστε να μην υπάρχει κίνδυνος injection.
@@ -7,7 +7,7 @@
 (function () {
   'use strict';
 
-  var CFG = window.PETROS_CONFIG;
+  var CFG = window.SITE_CONFIG;
   var L = window.BookingLogic;
   var RULES = CFG.booking;
   var API = (CFG.APPS_SCRIPT_URL || '').trim();
@@ -830,7 +830,7 @@
     var top = $('#to-top');
     window.addEventListener('scroll', function () { top.hidden = window.scrollY < 700; }, { passive: true });
     top.addEventListener('click', function () { window.scrollTo({ top: 0, behavior: 'smooth' }); });
-    if (DEMO && window.console) console.warn('Petros Apartments: το APPS_SCRIPT_URL είναι κενό, οπότε τα αιτήματα ΔΕΝ αποστέλλονται (δοκιμαστική λειτουργία).');
+    if (DEMO && window.console) console.warn('Solution Apartments: το APPS_SCRIPT_URL είναι κενό, οπότε τα αιτήματα ΔΕΝ αποστέλλονται (δοκιμαστική λειτουργία).');
   }
 
   /* ═══════════════ Εκκίνηση ═══════════════ */

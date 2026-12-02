@@ -1,6 +1,6 @@
 /**
  * ════════════════════════════════════════════════════════════════
- *  Petros Apartments – Backend (Google Apps Script)
+ *  Solution Apartments – Backend (Google Apps Script)
  * ════════════════════════════════════════════════════════════════
  *  Δουλεύει μέσα στο Google Sheet σου (container-bound) και κάνει:
  *   • δέχεται τα αιτήματα από το site και τα γράφει στο tab «Κρατήσεις»
@@ -18,12 +18,12 @@
 
 /** Εδώ φτάνουν τα αιτήματα και από εδώ φεύγουν τα emails. */
 var OWNER_EMAIL = 'motosolutionsbusiness@gmail.com';
-/** Προαιρετικό τηλέφωνο που εμφανίζεται στα emails προς τον επισκέπτη. TODO: συμπλήρωσέ το. */
-var OWNER_PHONE = '';
-/** Η διεύθυνση του site. TODO: όταν αποκτήσεις domain, άλλαξέ τη (π.χ. 'https://www.petrosapartments.gr/'). */
+/** Τηλέφωνο που εμφανίζεται στα emails προς τον επισκέπτη (κενό = δεν εμφανίζεται). */
+var OWNER_PHONE = '+30 693 181 7597';
+/** Η διεύθυνση του site. TODO: όταν αποκτήσεις domain, άλλαξέ τη (π.χ. 'https://www.solutionapartments.gr/'). */
 var SITE_URL = 'https://sofialoukisa.github.io/house/';
 /** Το όνομα που βλέπει ο επισκέπτης ως αποστολέα. */
-var SENDER_NAME = 'Petros Apartments';
+var SENDER_NAME = 'Solution Apartments';
 
 /** Πόσες ημέρες μένει ένα αίτημα «Σε αναμονή» πριν λήξει αυτόματα. */
 var PENDING_EXPIRY_DAYS = 3;
@@ -443,7 +443,7 @@ function doGet(e) {
   try {
     if (p.action === 'availability') return json_(availability_());
     if (p.action === 'confirm' || p.action === 'reject') return decisionPage_(p.action, String(p.id || ''), String(p.token || ''));
-    return json_({ ok: true, service: 'Petros Apartments' });
+    return json_({ ok: true, service: 'Solution Apartments' });
   } catch (err) {
     Logger.log('doGet σφάλμα: ' + err + (err && err.stack ? '\n' + err.stack : ''));
     return json_({ ok: false, code: 'ERROR', message: 'Παρουσιάστηκε σφάλμα. Δοκίμασε ξανά σε λίγο.' });
@@ -643,7 +643,7 @@ function handleDecisionPost_(p) {
   var res = notifyVisitorForRow(r.rowNum);
   var msg = action === 'confirm' ? 'Το αίτημα <b>' + escapeHtml(id) + '</b> επιβεβαιώθηκε' : 'Το αίτημα <b>' + escapeHtml(id) + '</b> απορρίφθηκε';
   msg += res.sent ? ' και ο ενοικιαστής ενημερώθηκε με email.' : '.';
-  if (!res.sent && res.error) msg += '<br><br><b>Προσοχή:</b> το email προς τον επισκέπτη δεν στάλθηκε (' + escapeHtml(res.error) + '). Στο Google Sheet, από το μενού «Petros Apartments», διάλεξε «Επανάληψη αποστολής ειδοποιήσεων».';
+  if (!res.sent && res.error) msg += '<br><br><b>Προσοχή:</b> το email προς τον επισκέπτη δεν στάλθηκε (' + escapeHtml(res.error) + '). Στο Google Sheet, από το μενού «Solution Apartments», διάλεξε «Επανάληψη αποστολής ειδοποιήσεων».';
   return htmlPage_('Έγινε', '<h2>Έγινε</h2><p>' + msg + '</p>' + summaryHtml_(r));
 }
 
@@ -668,7 +668,7 @@ function notifyVisitorForRow(rowNum) {
       sendVisitorEmail_(d.type, r);
     } catch (err) {
       Logger.log('Αποτυχία email (' + (r.id || 'γραμμή ' + rowNum) + ', ' + d.type + '): ' + err);
-      try { sh.getRange(rowNum, COL.notified).setNote('Η αποστολή email απέτυχε (' + nowStamp_() + '): ' + err + '\nΜενού «Petros Apartments» → «Επανάληψη αποστολής ειδοποιήσεων».'); } catch (e2) { /* αγνοείται */ }
+      try { sh.getRange(rowNum, COL.notified).setNote('Η αποστολή email απέτυχε (' + nowStamp_() + '): ' + err + '\nΜενού «Solution Apartments» → «Επανάληψη αποστολής ειδοποιήσεων».'); } catch (e2) { /* αγνοείται */ }
       return { sent: false, error: String(err) };
     }
     var cell = sh.getRange(rowNum, COL.notified);
@@ -694,8 +694,8 @@ function onSheetEdit(e) {
       if (res.sent) sent++;
       if (res.error) failed++;
     }
-    if (failed) ss_().toast('Η αποστολή email στον επισκέπτη απέτυχε. Δες το σχόλιο στο κελί «Τελευταία ειδοποίηση».', 'Petros Apartments', 10);
-    else if (sent) ss_().toast('Στάλθηκε ενημέρωση στον επισκέπτη.', 'Petros Apartments', 5);
+    if (failed) ss_().toast('Η αποστολή email στον επισκέπτη απέτυχε. Δες το σχόλιο στο κελί «Τελευταία ειδοποίηση».', 'Solution Apartments', 10);
+    else if (sent) ss_().toast('Στάλθηκε ενημέρωση στον επισκέπτη.', 'Solution Apartments', 5);
   } catch (err) {
     Logger.log('onSheetEdit σφάλμα: ' + err);
   }
@@ -713,7 +713,7 @@ function retryFailedNotifications() {
   });
   var msg = 'Στάλθηκαν: ' + sent + ' · Απέτυχαν: ' + failed;
   Logger.log(msg);
-  try { ss_().toast(msg, 'Petros Apartments', 8); } catch (e) { /* αγνοείται */ }
+  try { ss_().toast(msg, 'Solution Apartments', 8); } catch (e) { /* αγνοείται */ }
 }
 
 /** Trigger κάθε ώρα: τα «Σε αναμονή» που ξεπέρασαν PENDING_EXPIRY_DAYS γίνονται «Έληξε». */
@@ -879,7 +879,7 @@ function sendVisitorEmail_(type, r) {
 // ════════════════════════════════════════════════════════════════
 
 function onOpen() {
-  SpreadsheetApp.getUi().createMenu('Petros Apartments')
+  SpreadsheetApp.getUi().createMenu('Solution Apartments')
     .addItem('Επανάληψη αποστολής ειδοποιήσεων', 'retryFailedNotifications')
     .addItem('Λήξη εκπρόθεσμων αιτημάτων τώρα', 'expirePending')
     .addToUi();
@@ -956,6 +956,6 @@ function setup() {
   ScriptApp.newTrigger('onSheetEdit').forSpreadsheet(ss).onEdit().create();
   ScriptApp.newTrigger('expirePending').timeBased().everyHours(1).create();
 
-  ss.toast('Η εγκατάσταση ολοκληρώθηκε. Συμπλήρωσε τις τιμές στο tab «' + SHEET_APTS + '» και κάνε Deploy ως Web app.', 'Petros Apartments', 15);
+  ss.toast('Η εγκατάσταση ολοκληρώθηκε. Συμπλήρωσε τις τιμές στο tab «' + SHEET_APTS + '» και κάνε Deploy ως Web app.', 'Solution Apartments', 15);
   Logger.log('setup ολοκληρώθηκε.');
 }
