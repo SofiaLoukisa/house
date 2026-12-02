@@ -3,7 +3,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const L = require('../js/booking-logic.js');
 
-const RULES = { minMonths: 1, maxMonths: 12, earliestStartDaysFromToday: 1, latestStartMonthsAhead: 12 };
+const RULES = { minDays: 1, maxDays: 365, earliestStartDaysFromToday: 1, latestStartMonthsAhead: 12 };
+const RULES30 = Object.assign({}, RULES, { minDays: 30 });   // παράδειγμα με ελάχιστη διάρκεια 30 ημερών
 
 test('addMonths: ίδια ημέρα του μήνα', () => {
   assert.equal(L.addMonths('2026-12-05', 1), '2027-01-05');   // αλλαγή έτους
@@ -52,23 +53,31 @@ test('isRangeFree / isDayBooked', () => {
   assert.equal(L.isDayBooked(B, 'a', '2027-04-10'), false);                // ημέρα παράδοσης
 });
 
-test('maxFreeMonths: μέγιστος διαθέσιμος αριθμός μηνών', () => {
-  assert.equal(L.maxFreeMonths(B, 'a', '2027-01-10', 12), 1);   // 10/1 → 10/2 ελεύθερο, 10/3 όχι
-  assert.equal(L.maxFreeMonths(B, 'a', '2027-01-09', 12), 1);
-  assert.equal(L.maxFreeMonths(B, 'a', '2027-04-10', 12), 1);   // μέχρι 10/5 ok, 10/6 → 1/6 κράτηση
-  assert.equal(L.maxFreeMonths(B, 'a', '2027-04-01', 12), 0);   // μέσα σε κράτηση
-  assert.equal(L.maxFreeMonths(B, 'a', '2027-07-01', 12), 12);
-  assert.equal(L.maxFreeMonths(B, 'a', '2027-07-01', 5), 5);    // όριο maxMonths
-  assert.equal(L.maxFreeMonths(B, 'a', '2027-01-31', 12), 0);   // 31/1→28/2 πέφτει στην κράτηση της 10/2
+test('nextBookingStart / maxEndDate: μέγιστη λήξη από μια έναρξη', () => {
+  assert.equal(L.nextBookingStart(B, 'a', '2027-01-10'), '2027-02-10');
+  assert.equal(L.nextBookingStart(B, 'a', '2027-04-10'), '2027-06-01');
+  assert.equal(L.nextBookingStart(B, 'a', '2027-07-01'), null);
+  assert.equal(L.nextBookingStart(B, 'c', '2027-01-10'), null);
+  assert.equal(L.maxEndDate(B, 'a', '2027-01-10', 365), '2027-02-10');   // η λήξη μπορεί να είναι η ημέρα που ξεκινά η επόμενη κράτηση
+  assert.equal(L.maxEndDate(B, 'a', '2027-04-10', 365), '2027-06-01');
+  assert.equal(L.maxEndDate(B, 'a', '2027-07-01', 365), '2028-06-30');   // όριο maxDays: 365 ημέρες (το 2028 είναι δίσεκτο)
+  assert.equal(L.maxEndDate(B, 'a', '2027-07-01', 10), '2027-07-11');
+  assert.equal(L.isRangeFree(B, 'a', '2027-01-10', L.maxEndDate(B, 'a', '2027-01-10', 365)), true);
+  assert.equal(L.isRangeFree(B, 'a', '2027-01-10', L.addDays(L.maxEndDate(B, 'a', '2027-01-10', 365), 1)), false);
 });
 
-test('isValidStart: ελεύθερη μέρα που δεν χωράει μήνα δεν είναι έγκυρη έναρξη', () => {
+test('isValidStart: οποιαδήποτε ελεύθερη ημέρα, ή με ελάχιστη διάρκεια', () => {
   const today = '2027-01-01';
-  assert.equal(L.isValidStart(B, 'a', '2027-01-05', today, RULES), true);   // 5/1→5/2 ελεύθερο
-  assert.equal(L.isValidStart(B, 'a', '2027-01-20', today, RULES), false);  // 20/1→20/2 πέφτει στην κράτηση 10/2
-  assert.equal(L.isValidStart(B, 'a', '2027-01-01', today, RULES), false);  // σήμερα: πριν το earliest (+1)
+  assert.equal(L.isValidStart(B, 'a', '2027-01-05', today, RULES), true);
+  assert.equal(L.isValidStart(B, 'a', '2027-01-20', today, RULES), true);    // 1 ημέρα αρκεί
+  assert.equal(L.isValidStart(B, 'a', '2027-02-09', today, RULES), true);    // μία μέρα πριν την κράτηση
+  assert.equal(L.isValidStart(B, 'a', '2027-02-10', today, RULES), false);   // κατειλημμένη
+  assert.equal(L.isValidStart(B, 'a', '2027-04-10', today, RULES), true);    // ημέρα παράδοσης προηγούμενης
+  assert.equal(L.isValidStart(B, 'a', '2027-01-20', today, RULES30), false); // 20/1 + 30 ημέρες πέφτει στην κράτηση
+  assert.equal(L.isValidStart(B, 'a', '2027-01-05', today, RULES30), true);
+  assert.equal(L.isValidStart(B, 'a', '2027-01-01', today, RULES), false);   // σήμερα: πριν το earliest (+1)
   assert.equal(L.isValidStart(B, 'a', '2027-01-02', today, RULES), true);
-  assert.equal(L.isValidStart(B, 'a', '2028-01-01', today, RULES), true);   // όριο latestStart (12 μήνες)
+  assert.equal(L.isValidStart(B, 'a', '2028-01-01', today, RULES), true);    // όριο latestStart (12 μήνες)
   assert.equal(L.isValidStart(B, 'a', '2028-01-02', today, RULES), false);
 });
 
@@ -77,7 +86,8 @@ test('dayStatus', () => {
   assert.equal(L.dayStatus(B, 'a', '2026-12-31', today, RULES), 'past');
   assert.equal(L.dayStatus(B, 'a', '2027-01-01', today, RULES), 'past');
   assert.equal(L.dayStatus(B, 'a', '2027-01-05', today, RULES), 'free');
-  assert.equal(L.dayStatus(B, 'a', '2027-01-20', today, RULES), 'short');
+  assert.equal(L.dayStatus(B, 'a', '2027-01-20', today, RULES), 'free');
+  assert.equal(L.dayStatus(B, 'a', '2027-01-20', today, RULES30), 'short');
   assert.equal(L.dayStatus(B, 'a', '2027-03-01', today, RULES), 'booked');
   assert.equal(L.dayStatus(B, 'a', '2028-03-01', today, RULES), 'closed');
 });
@@ -90,18 +100,18 @@ test('firstAvailableStart: «διαθέσιμο από»', () => {
   assert.equal(L.firstAvailableStart(busy, 'a', today, RULES), '2027-03-15');          // η ημέρα παράδοσης
   const full = [{ apartmentId: 'a', start: '2026-01-01', end: '2030-01-01' }];
   assert.equal(L.firstAvailableStart(full, 'a', today, RULES), null);
-  // κενό 20 ημερών ανάμεσα σε κρατήσεις δεν αρκεί για πλήρη μήνα
+  // κενό 20 ημερών ανάμεσα σε κρατήσεις: αρκεί για οποιαδήποτε διάρκεια, όχι όμως για ελάχιστο 30 ημερών
   const gap = [{ apartmentId: 'a', start: '2027-01-01', end: '2027-02-01' },
                { apartmentId: 'a', start: '2027-02-21', end: '2027-06-01' }];
-  assert.equal(L.firstAvailableStart(gap, 'a', today, RULES), '2027-06-01');
+  assert.equal(L.firstAvailableStart(gap, 'a', today, RULES), '2027-02-01');
+  assert.equal(L.firstAvailableStart(gap, 'a', today, RULES30), '2027-06-01');
 });
 
 test('οριακές ημερομηνίες: 31 Ιανουαρίου και 29 Φεβρουαρίου 2028', () => {
   assert.equal(L.addMonths('2028-01-31', 1), '2028-02-29');
   assert.equal(L.addMonths('2028-02-29', 1), '2028-03-29');
   assert.equal(L.addMonths('2028-02-29', 3), '2028-05-29');
-  const none = [];
-  assert.equal(L.maxFreeMonths(none, 'a', '2028-02-29', 12), 12);
+  assert.equal(L.maxEndDate([], 'a', '2028-02-29', 366), '2029-03-01');   // 366 ημέρες από 29/2/2028
   assert.equal(L.weekdayMonFirst('2028-02-29'), 1); // Τρίτη
 });
 

@@ -72,8 +72,7 @@ button { font: inherit; color: inherit; }
 .is-loading .spinner { display: inline-block; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-/* ── Demo banner & header ──────────────────────────────────────── */
-.demo-banner { background: #b3261e; color: #fff; text-align: center; padding: .55rem 1rem; font-weight: 600; font-size: .92rem; position: relative; z-index: 60; }
+/* ── Header ────────────────────────────────────────────────────── */
 .site-header {
   position: sticky; top: 0; z-index: 50; height: var(--header-h);
   background: rgba(250, 247, 242, .92); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
@@ -139,6 +138,7 @@ button { font: inherit; color: inherit; }
 .apt-price { margin: .25rem 0 1rem; }
 .price-num { font-family: var(--font-head); font-size: 2rem; font-weight: 700; color: var(--ink); }
 .price-unit { color: var(--ink-soft); }
+.price-note { display: block; font-size: .82rem; color: var(--ink-soft); }
 .price-ask { font-weight: 600; color: var(--ink-soft); }
 .apt-desc { color: var(--ink-soft); }
 .facts { list-style: none; padding: 0; margin: 0 0 1rem; display: flex; flex-wrap: wrap; gap: .5rem; }
@@ -227,6 +227,8 @@ dialog::backdrop { background: rgba(20, 24, 26, .6); }
 .day.short { color: #a79d8d; text-decoration: line-through; background: repeating-linear-gradient(135deg, transparent 0 5px, rgba(0,0,0,.03) 5px 10px); }
 .day.free { background: #fff; border-color: var(--line); cursor: pointer; font-weight: 600; }
 .day.free:hover { border-color: var(--accent); background: var(--accent-tint); }
+.day.pick-end { cursor: pointer; background: #fff; color: var(--ink); border: 1.5px dashed var(--accent); text-decoration: none; font-weight: 600; }
+.day.pick-end:hover { background: var(--accent-tint); }
 .day.in-range { background: var(--accent-tint); color: var(--accent-dark); border-color: transparent; text-decoration: none; }
 .day.sel, .day.sel:hover { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 700; text-decoration: none; }
 .day.end-day { border: 2px dashed var(--accent); color: var(--accent-dark); font-weight: 700; background: #fff; text-decoration: none; }
@@ -235,6 +237,7 @@ dialog::backdrop { background: rgba(20, 24, 26, .6); }
 .sw { width: 1rem; height: 1rem; border-radius: 4px; border: 1px solid var(--line); display: inline-block; }
 .sw-free { background: #fff; } .sw-booked { background: var(--booked); border-color: var(--booked); }
 .sw-short { background: repeating-linear-gradient(135deg, #fff 0 3px, #e6dfd2 3px 6px); }
+.sw-end { background: #fff; border: 2px dashed var(--accent); }
 .sw-sel { background: var(--accent); border-color: var(--accent); } .sw-range { background: var(--accent-tint); border-color: var(--accent-tint); }
 .cal-loading { color: var(--ink-soft); padding: 2rem 0; text-align: center; }
 .summary { margin-top: .5rem; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 1rem 1.1rem; min-height: 4.2rem; color: var(--ink-soft); }

@@ -35,8 +35,8 @@ var NOTIFY_ON_EXPIRY = true;
 var SEND_CONFIRMATION_TO_VISITOR = true;
 
 /** Κανόνες κράτησης: ΙΔΙΟΙ με το js/config.js του site. */
-var MIN_MONTHS = 1;
-var MAX_MONTHS = 12;
+var MIN_DAYS = 1;
+var MAX_DAYS = 365;
 var EARLIEST_START_DAYS_FROM_TODAY = 1;
 var LATEST_START_MONTHS_AHEAD = 12;
 /** Ελάχιστος χρόνος συμπλήρωσης φόρμας (ms) – αντι-spam. */
@@ -60,11 +60,11 @@ var BLOCKING_STATUSES = [ST_PENDING, ST_CONFIRMED];
 /** Στήλες του tab «Κρατήσεις» (αρίθμηση από το 1). */
 var COL = {
   id: 1, requested: 2, aptId: 3, aptName: 4, first: 5, last: 6, email: 7, phone: 8, guests: 9,
-  start: 10, end: 11, months: 12, price: 13, total: 14, message: 15, status: 16, note: 17, notified: 18
+  start: 10, end: 11, days: 12, price: 13, message: 14, status: 15, note: 16, notified: 17
 };
-var NUM_COLS = 18;
+var NUM_COLS = 17;
 var BOOKING_HEADERS = ['ID', 'Ημ/νία αιτήματος', 'Διαμέρισμα (id)', 'Διαμέρισμα (όνομα)', 'Όνομα', 'Επώνυμο', 'Email',
-  'Τηλέφωνο', 'Άτομα', 'Έναρξη', 'Λήξη', 'Μήνες', 'Τιμή/μήνα', 'Εκτιμώμενο σύνολο', 'Μήνυμα', 'Κατάσταση',
+  'Τηλέφωνο', 'Άτομα', 'Έναρξη', 'Λήξη', 'Ημέρες', 'Τιμή ανά μήνα', 'Μήνυμα', 'Κατάσταση',
   'Σημείωση προς επισκέπτη', 'Τελευταία ειδοποίηση'];
 
 /** Τα διαμερίσματα που δημιουργεί η setup() στο tab «Διαμερίσματα» (η τιμή μένει κενή). */
@@ -153,14 +153,25 @@ function isDayBooked(bookings, apartmentId, day) {
   return false;
 }
 
+/** Η πρώτη ημερομηνία >= day στην οποία ξεκινά κράτηση του διαμερίσματος, ή null αν δεν υπάρχει. */
+function nextBookingStart(bookings, apartmentId, day) {
+  var best = null;
+  for (var i = 0; i < bookings.length; i++) {
+    var b = bookings[i];
+    if (b.apartmentId === apartmentId && b.start >= day && (best === null || b.start < best)) best = b.start;
+  }
+  return best;
+}
+
 /**
- * Μέγιστος αριθμός μηνών (0..maxMonths) για τον οποίο το διάστημα που ξεκινά
- * στο start είναι ελεύθερο. 0 = δεν είναι ελεύθερο ούτε για 1 μήνα.
+ * Η πιο μακρινή έγκυρη ημερομηνία λήξης (ημέρα παράδοσης) για έναρξη στο start:
+ * μέχρι την επόμενη κράτηση ή μέχρι maxDays ημέρες, ό,τι έρχεται πρώτο.
+ * Να καλείται μόνο όταν η ημέρα start είναι ελεύθερη.
  */
-function maxFreeMonths(bookings, apartmentId, start, maxMonths) {
-  var n = 0;
-  while (n < maxMonths && isRangeFree(bookings, apartmentId, start, addMonths(start, n + 1))) n++;
-  return n;
+function maxEndDate(bookings, apartmentId, start, maxDays) {
+  var cap = addDays(start, maxDays);
+  var next = nextBookingStart(bookings, apartmentId, start);
+  return (next !== null && next < cap) ? next : cap;
 }
 
 // ===== ΚΟΙΝΟΣ ΚΩΔΙΚΑΣ (τέλος) =====
@@ -264,7 +275,7 @@ var EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 /**
  * Ελέγχει ΟΛΑ τα πεδία του αιτήματος (ο server δεν εμπιστεύεται τον client).
  * Επιστρέφει {ok:true, value:{...}} ή {ok:false, code, message}.
- * Η λήξη ΔΕΝ δέχεται από τον client: υπολογίζεται εδώ με addMonths.
+ * Η διάρκεια (end - start) πρέπει να είναι από MIN_DAYS έως MAX_DAYS ημέρες.
  */
 function validateRequest(raw, todayISO) {
   function bad(code, message) { return { ok: false, code: code, message: message }; }
@@ -280,9 +291,12 @@ function validateRequest(raw, todayISO) {
 
   v.start = raw.start;
   if (!parseISO(v.start)) return bad('INVALID', 'Μη έγκυρη ημερομηνία έναρξης.');
-  v.months = raw.months;
-  if (typeof v.months !== 'number' || Math.floor(v.months) !== v.months || v.months < MIN_MONTHS || v.months > MAX_MONTHS) {
-    return bad('INVALID', 'Ο αριθμός μηνών πρέπει να είναι από ' + MIN_MONTHS + ' έως ' + MAX_MONTHS + '.');
+  v.end = raw.end;
+  if (!parseISO(v.end)) return bad('INVALID', 'Μη έγκυρη ημερομηνία λήξης.');
+  if (v.end <= v.start) return bad('INVALID', 'Η ημερομηνία λήξης πρέπει να είναι μετά την έναρξη.');
+  v.days = diffDays(v.start, v.end);
+  if (v.days < MIN_DAYS || v.days > MAX_DAYS) {
+    return bad('INVALID', 'Η διάρκεια πρέπει να είναι από ' + MIN_DAYS + ' έως ' + MAX_DAYS + ' ημέρες.');
   }
   if (v.start < addDays(todayISO, EARLIEST_START_DAYS_FROM_TODAY)) return bad('INVALID', 'Η ημερομηνία έναρξης έχει περάσει ή είναι πολύ κοντινή.');
   if (v.start > addMonths(todayISO, LATEST_START_MONTHS_AHEAD)) return bad('INVALID', 'Η ημερομηνία έναρξης είναι πολύ μακρινή.');
@@ -306,7 +320,6 @@ function validateRequest(raw, todayISO) {
   }
   if (raw.message != null && String(raw.message).length > 1000) return bad('INVALID', 'Το μήνυμα είναι πολύ μεγάλο (μέγιστο 1000 χαρακτήρες).');
   v.message = cleanText(raw.message, 1000, true);
-  v.end = addMonths(v.start, v.months);
   return { ok: true, value: v };
 }
 
@@ -373,8 +386,6 @@ function readAllBookings() {
 function rowToObject_(r, rowNum) {
   var start = normalizeDateCell(r[COL.start - 1]);
   var end = normalizeDateCell(r[COL.end - 1]);
-  var months = Number(r[COL.months - 1]);
-  if (start && !end && months >= 1 && Math.floor(months) === months) end = addMonths(start, months);
   var apt = null;
   var aptId = String(r[COL.aptId - 1] || '').trim();
   DEFAULT_APARTMENTS.forEach(function (d) { if (d.id === aptId) apt = d; });
@@ -387,8 +398,8 @@ function rowToObject_(r, rowNum) {
     area: apt ? apt.area : '',
     firstName: unSheetSafe(r[COL.first - 1]), lastName: unSheetSafe(r[COL.last - 1]),
     email: String(r[COL.email - 1] || '').trim(), phone: unSheetSafe(r[COL.phone - 1]),
-    guests: r[COL.guests - 1], start: start, end: end, months: months || '',
-    price: parsePrice_(r[COL.price - 1]), total: parsePrice_(r[COL.total - 1]),
+    guests: r[COL.guests - 1], start: start, end: end, days: (start && end) ? diffDays(start, end) : '',
+    price: parsePrice_(r[COL.price - 1]),
     message: unSheetSafe(r[COL.message - 1]),
     status: String(r[COL.status - 1] || '').trim(),
     note: unSheetSafe(r[COL.note - 1]),
@@ -481,11 +492,10 @@ function submitBooking(raw) {
           failure = { ok: false, code: 'RATE_LIMIT', message: 'Έχεις ήδη ' + MAX_PENDING_PER_CONTACT + ' αιτήματα που περιμένουν απάντηση. Θα επικοινωνήσω μαζί σου σύντομα.' };
         } else {
           var id = newRequestId_(all.map(function (b) { return b.id; }));
-          var total = apt.price != null ? Math.round(apt.price * req.months * 100) / 100 : '';
           var phoneCell = /^\+\d/.test(req.phone) ? req.phone : sheetSafe(req.phone);
           var now = new Date();
           var rowVals = [id, now, apt.id, sheetSafe(apt.name), sheetSafe(req.firstName), sheetSafe(req.lastName), req.email,
-            phoneCell, req.guests, req.start, req.end, req.months, apt.price != null ? apt.price : '', total,
+            phoneCell, req.guests, req.start, req.end, req.days, apt.price != null ? apt.price : '',
             sheetSafe(req.message), ST_PENDING, '', ''];
           var sh = bookingsSheet_();
           var rowNum = sh.getLastRow() + 1;
@@ -577,7 +587,7 @@ function htmlPage_(title, bodyHtml) {
 
 function summaryHtml_(r) {
   return '<p style="margin:0 0 16px;line-height:1.6"><b>' + escapeHtml(r.id) + '</b><br>' + escapeHtml(r.aptName) + '<br>' +
-    escapeHtml(formatDMY(r.start)) + ' → ' + escapeHtml(formatDMY(r.end)) + ' (' + escapeHtml(r.months) + ' μήνες)<br>' +
+    escapeHtml(formatDMY(r.start)) + ' → ' + escapeHtml(formatDMY(r.end)) + ' (' + escapeHtml(daysText_(r.days)) + ')<br>' +
     escapeHtml(r.firstName + ' ' + r.lastName) + '</p>';
 }
 
@@ -739,14 +749,13 @@ function nl2br_(s) { return escapeHtml(s).replace(/\n/g, '<br>'); }
 
 function sheetUrl_() { return ss_().getUrl(); }
 
-function monthsText_(n) { return n == 1 ? '1 μήνας' : n + ' μήνες'; }
+function daysText_(n) { return n == 1 ? '1 ημέρα' : n + ' ημέρες'; }
 
 /** Γραμμές σύνοψης [[ετικέτα, τιμή], ...] κοινές για τα emails. */
 function summaryRows_(r) {
   var rows = [['Διαμέρισμα', r.aptName],
-    ['Έναρξη', formatDMY(r.start)], ['Λήξη (ημέρα παράδοσης)', formatDMY(r.end)], ['Διάρκεια', monthsText_(r.months)]];
-  if (r.price != null) rows.push(['Τιμή ανά μήνα', money_(r.price)]);
-  if (r.total != null) rows.push(['Εκτιμώμενο σύνολο ενοικίου', money_(r.total)]);
+    ['Έναρξη', formatDMY(r.start)], ['Λήξη (ημέρα παράδοσης)', formatDMY(r.end)], ['Διάρκεια', daysText_(r.days)]];
+  if (r.price != null) rows.push(['Τιμή (ανά μήνα)', money_(r.price) + ' / μήνα']);
   rows.push(['Κωδικός αιτήματος', r.id]);
   return rows;
 }
@@ -904,16 +913,16 @@ function setup() {
     sh.getRange(2, c, maxRows - 1, 1).setNumberFormat('@');
   });
   sh.getRange(2, COL.requested, maxRows - 1, 1).setNumberFormat('dd/mm/yyyy hh:mm');
-  sh.getRange(2, COL.price, maxRows - 1, 2).setNumberFormat('#,##0.00 "€"');
+  sh.getRange(2, COL.price, maxRows - 1, 1).setNumberFormat('#,##0.00 "€"');
 
-  var widths = [150, 130, 110, 260, 110, 130, 210, 140, 60, 100, 100, 70, 90, 120, 300, 130, 260, 190];
+  var widths = [150, 130, 110, 260, 110, 130, 210, 140, 60, 100, 100, 70, 100, 300, 130, 260, 190];
   widths.forEach(function (w, i) { sh.setColumnWidth(i + 1, w); });
 
   var statusRange = sh.getRange(2, COL.status, maxRows - 1, 1);
   statusRange.setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(STATUSES, true).setAllowInvalid(false).build());
 
   var all = sh.getRange(2, 1, maxRows - 1, NUM_COLS);
-  var statusCol = 'P';   // COL.status = 16 = στήλη P
+  var statusCol = 'O';   // COL.status = 15 = στήλη O
   sh.setConditionalFormatRules([
     SpreadsheetApp.newConditionalFormatRule().whenFormulaSatisfied('=$' + statusCol + '2="' + ST_PENDING + '"').setBackground('#fde8cc').setRanges([all]).build(),
     SpreadsheetApp.newConditionalFormatRule().whenFormulaSatisfied('=$' + statusCol + '2="' + ST_CONFIRMED + '"').setBackground('#d7efe0').setRanges([all]).build(),

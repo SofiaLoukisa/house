@@ -24,7 +24,8 @@ test('ίδια αποτελέσματα στο Code.gs και στο booking-log
   for (const d of dates) for (const n of [0, 1, 2, 3, 6, 12]) assert.equal(g.addMonths(d, n), L.addMonths(d, n), `${d}+${n}`);
   const B = [{ apartmentId: 'a', start: '2027-02-10', end: '2027-04-10' }, { apartmentId: 'a', start: '2027-06-01', end: '2027-07-01' }];
   for (const d of ['2027-01-10', '2027-04-10', '2027-04-01', '2027-07-01']) {
-    assert.equal(g.maxFreeMonths(B, 'a', d, 12), L.maxFreeMonths(B, 'a', d, 12), d);
+    assert.equal(g.maxEndDate(B, 'a', d, 365), L.maxEndDate(B, 'a', d, 365), d);
+    assert.equal(g.nextBookingStart(B, 'a', d), L.nextBookingStart(B, 'a', d), d);
     assert.equal(g.isDayBooked(B, 'a', d), L.isDayBooked(B, 'a', d));
   }
   assert.equal(g.overlaps('2027-01-01', '2027-02-01', '2027-02-01', '2027-03-01'), false);

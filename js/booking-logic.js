@@ -88,14 +88,25 @@
     return false;
   }
 
+  /** Η πρώτη ημερομηνία >= day στην οποία ξεκινά κράτηση του διαμερίσματος, ή null αν δεν υπάρχει. */
+  function nextBookingStart(bookings, apartmentId, day) {
+    var best = null;
+    for (var i = 0; i < bookings.length; i++) {
+      var b = bookings[i];
+      if (b.apartmentId === apartmentId && b.start >= day && (best === null || b.start < best)) best = b.start;
+    }
+    return best;
+  }
+
   /**
-   * Μέγιστος αριθμός μηνών (0..maxMonths) για τον οποίο το διάστημα που ξεκινά
-   * στο start είναι ελεύθερο. 0 = δεν είναι ελεύθερο ούτε για 1 μήνα.
+   * Η πιο μακρινή έγκυρη ημερομηνία λήξης (ημέρα παράδοσης) για έναρξη στο start:
+   * μέχρι την επόμενη κράτηση ή μέχρι maxDays ημέρες, ό,τι έρχεται πρώτο.
+   * Να καλείται μόνο όταν η ημέρα start είναι ελεύθερη.
    */
-  function maxFreeMonths(bookings, apartmentId, start, maxMonths) {
-    var n = 0;
-    while (n < maxMonths && isRangeFree(bookings, apartmentId, start, addMonths(start, n + 1))) n++;
-    return n;
+  function maxEndDate(bookings, apartmentId, start, maxDays) {
+    var cap = addDays(start, maxDays);
+    var next = nextBookingStart(bookings, apartmentId, start);
+    return (next !== null && next < cap) ? next : cap;
   }
 
   // ===== ΚΟΙΝΟΣ ΚΩΔΙΚΑΣ (τέλος) =====
@@ -135,7 +146,7 @@
 
   /**
    * Παράθυρο επιτρεπτών ημερομηνιών έναρξης: [earliest, latest].
-   * rules: {earliestStartDaysFromToday, latestStartMonthsAhead}
+   * rules: {earliestStartDaysFromToday, latestStartMonthsAhead, minDays, maxDays}
    */
   function startWindow(todayISO, rules) {
     return {
@@ -145,21 +156,21 @@
   }
 
   /**
-   * Είναι το day έγκυρη έναρξη; Πρέπει να είναι μέσα στο παράθυρο ΚΑΙ να χωράει
-   * τουλάχιστον minMonths ελεύθερους μήνες.
+   * Είναι το day έγκυρη έναρξη; Πρέπει να είναι μέσα στο παράθυρο ΚΑΙ να είναι ελεύθερο
+   * για τουλάχιστον rules.minDays ημέρες.
    */
   function isValidStart(bookings, apartmentId, day, todayISO, rules) {
     if (!parseISO(day)) return false;
     var w = startWindow(todayISO, rules);
     if (day < w.earliest || day > w.latest) return false;
-    return maxFreeMonths(bookings, apartmentId, day, rules.minMonths) >= rules.minMonths;
+    return isRangeFree(bookings, apartmentId, day, addDays(day, rules.minDays));
   }
 
   /**
    * Κατάσταση ημέρας για το ημερολόγιο:
    *  'past'    παρελθόν (ή πριν την πρώτη επιτρεπτή έναρξη) – ανενεργή
    *  'booked'  κατειλημμένη – ανενεργή
-   *  'short'   ελεύθερη, αλλά δεν χωράει πλήρη μήνα – διαγραμμισμένη
+   *  'short'   ελεύθερη, αλλά δεν χωράει την ελάχιστη διάρκεια – διαγραμμισμένη
    *  'closed'  μετά το όριο κρατήσεων μπροστά – ανενεργή
    *  'free'    έγκυρη έναρξη – κλικ
    */
@@ -188,7 +199,7 @@
   return {
     parseISO: parseISO, toISO: toISO, daysInMonth: daysInMonth, addDays: addDays, diffDays: diffDays,
     addMonths: addMonths, overlaps: overlaps, isRangeFree: isRangeFree, isDayBooked: isDayBooked,
-    maxFreeMonths: maxFreeMonths, formatDMY: formatDMY, formatLong: formatLong,
+    nextBookingStart: nextBookingStart, maxEndDate: maxEndDate, formatDMY: formatDMY, formatLong: formatLong,
     todayAthens: todayAthens, weekdayMonFirst: weekdayMonFirst, startWindow: startWindow,
     isValidStart: isValidStart, dayStatus: dayStatus, firstAvailableStart: firstAvailableStart,
     MONTHS_EL: MONTHS_EL, MONTHS_EL_GEN: MONTHS_EL_GEN, WEEKDAYS_EL: WEEKDAYS_EL
