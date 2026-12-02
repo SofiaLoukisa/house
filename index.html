@@ -51,7 +51,7 @@
         <a href="#apartments">Διαμερίσματα</a>
         <a href="#how">Πώς λειτουργεί</a>
         <a href="#contact">Επικοινωνία</a>
-        <a class="btn btn-primary btn-sm" href="#apartments">Ζήτησε διαθεσιμότητα</a>
+        <a class="btn btn-primary btn-sm" href="#apartments" data-open-booking>Ζήτησε διαθεσιμότητα</a>
       </nav>
     </div>
   </header>
@@ -129,9 +129,12 @@
         </button>
       </header>
       <div class="modal-body">
+        <div class="field bk-apt">
+          <label for="f-apt">Διαμέρισμα</label>
+          <select id="f-apt" name="apartment"></select>
+        </div>
         <div class="bk-grid">
           <section class="bk-cal" aria-label="Ημερολόγιο διαθεσιμότητας">
-            <p id="bk-apt-name" class="bk-apt-name"></p>
             <div class="cal-nav">
               <button type="button" id="cal-prev" class="icon-btn" aria-label="Προηγούμενος μήνας">
                 <svg class="ico" aria-hidden="true"><use href="#i-left"/></svg>
@@ -155,11 +158,6 @@
 
           <section class="bk-form" aria-label="Φόρμα αιτήματος">
             <form id="bk-form" novalidate autocomplete="on">
-              <div class="field">
-                <label for="f-apt">Διαμέρισμα</label>
-                <select id="f-apt" name="apartment"></select>
-              </div>
-
               <div class="field-row">
                 <div class="field">
                   <label for="f-start">Έναρξη</label>

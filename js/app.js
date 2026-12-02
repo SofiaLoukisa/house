@@ -451,8 +451,6 @@
   /* ── Ημερολόγιο ── */
 
   function renderCalendar() {
-    var apt = curApt();
-    $('#bk-apt-name').textContent = apt ? apt.name : '';
     $('#legend-short').hidden = RULES.minDays <= 1;
     var wrap = $('#cal');
     clear(wrap);
@@ -775,6 +773,18 @@
   }
 
   /* ═══════════════ Υπόλοιπη σελίδα ═══════════════ */
+
+  // «Ζήτησε διαθεσιμότητα» (header): ανοίγει κατευθείαν το ημερολόγιο. Το διαμέρισμα αλλάζει από το dropdown.
+  document.addEventListener('click', function (e) {
+    var trigger = e.target.closest('[data-open-booking]');
+    if (!trigger) return;
+    var first = state.apartments.filter(function (a) { return a.active; })[0];
+    if (state.loadError && !state.loaded) return;   // αφήνουμε το link να οδηγήσει στα διαμερίσματα, όπου φαίνεται το σφάλμα
+    if (!first) return;
+    e.preventDefault();
+    var nav = $('#site-nav'); nav.classList.remove('open'); $('.nav-toggle').setAttribute('aria-expanded', 'false');
+    openBooking(first.id);
+  });
 
   function renderFaq() {
     var items = (CFG.faq || []).filter(function (f) { return f.a && f.a.trim(); });
