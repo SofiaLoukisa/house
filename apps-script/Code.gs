@@ -17,8 +17,8 @@
 
 /** Εδώ φτάνουν τα αιτήματα και από εδώ φεύγουν τα emails. */
 var OWNER_EMAIL = 'solutionapartmentsgreece@gmail.com';
-/** Η διεύθυνση του site. TODO: όταν αποκτήσεις domain, άλλαξέ τη (π.χ. 'https://www.solutionapartments.gr/'). */
-var SITE_URL = 'https://sofialoukisa.github.io/house/';
+/** Η διεύθυνση του site. TODO: όταν αποκτήσεις domain, άλλαξέ τη (π.χ. 'https://solutionapartments.gr/'). */
+var SITE_URL = 'https://solutionapartments.gr/';
 /** Το όνομα του αποστολέα στο email που λαμβάνεις. */
 var SENDER_NAME = 'Solution Apartments';
 
