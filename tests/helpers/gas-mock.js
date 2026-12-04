@@ -11,65 +11,35 @@ function fmtDate(date, tz, pattern) {
   return pattern.replace('yyyy', parts.year).replace('MM', parts.month).replace('dd', parts.day).replace('HH', parts.hour).replace('mm', parts.minute);
 }
 
-function makeSheet(name, header, rows) {
-  const data = [header.slice()].concat(rows.map(r => r.slice()));
-  const notes = {};
-  const sheet = {
-    name, data, notes,
-    getName() { return name; },
-    getMaxRows() { return 1000; },
-    getLastRow() { let n = data.length; while (n > 0 && data[n - 1].every(v => v === '' || v == null)) n--; return n; },
-    getRange(r, c, nr = 1, nc = 1) {
-      const rng = {
-        getValues() { const out = []; for (let i = 0; i < nr; i++) { const row = []; for (let j = 0; j < nc; j++) { const v = (data[r - 1 + i] || [])[c - 1 + j]; row.push(v === undefined ? '' : v); } out.push(row); } return out; },
-        setValues(vals) { vals.forEach((row, i) => row.forEach((v, j) => { data[r - 1 + i] = data[r - 1 + i] || []; data[r - 1 + i][c - 1 + j] = v; })); return rng; },
-        setValue(v) { data[r - 1] = data[r - 1] || []; data[r - 1][c - 1] = v; return rng; },
-        setNote(t) { notes[r + ',' + c] = t; return rng; },
-        clearNote() { delete notes[r + ',' + c]; return rng; },
-        getSheet() { return sheet; }, getRow() { return r; }, getLastRow() { return r + nr - 1; },
-        getColumn() { return c; }, getLastColumn() { return c + nc - 1; }
-      };
-      return rng;
-    }
-  };
-  return sheet;
-}
-
-function loadCodeGs(opts = {}) {
+function loadCodeGs() {
   const code = fs.readFileSync(path.join(__dirname, '../../apps-script/Code.gs'), 'utf8');
-  const env = { outbox: [], logs: [], toasts: [], props: {}, lockHeld: false, failMail: false };
-  const bookingsHeader = ['ID', 'Ημ/νία αιτήματος', 'Διαμέρισμα (id)', 'Διαμέρισμα (όνομα)', 'Όνομα', 'Επώνυμο', 'Email', 'Τηλέφωνο', 'Άτομα', 'Έναρξη', 'Λήξη', 'Ημέρες', 'Μήνυμα', 'Κατάσταση', 'Σημείωση προς επισκέπτη', 'Τελευταία ειδοποίηση'];
-  env.bookings = makeSheet('Κρατήσεις', bookingsHeader, opts.bookings || []);
-  env.apts = makeSheet('Διαμερίσματα', ['id', 'Όνομα', 'Ενεργό (ΝΑΙ/ΟΧΙ)'],
-    opts.apartments || [['rentis', 'Ισόγειο διαμέρισμα 2 υπνοδωματίων – Άγιος Ιωάννης Ρέντης', 'ΝΑΙ'], ['karea', 'Γκαρσονιέρα στον Καρέα', 'ΝΑΙ'], ['acharnon', 'Διαμέρισμα 1ου ορόφου – Αχαρνών (Μεγάλου Βασιλείου)', 'ΟΧΙ']]);
-  const sheets = { 'Κρατήσεις': env.bookings, 'Διαμερίσματα': env.apts };
-  env.props.TOKEN_SECRET = 'test-secret-123';
-
+  const env = { outbox: [], logs: [], props: {}, cache: {}, lockHeld: false, failMailTo: null };
   const sandbox = {
     Logger: { log: m => env.logs.push(String(m)) },
     Utilities: {
       formatDate: fmtDate,
-      getUuid: () => crypto.randomUUID(),
-      computeHmacSha256Signature: (v, k) => Array.from(crypto.createHmac('sha256', k).update(v).digest()).map(b => (b > 127 ? b - 256 : b))
+      DigestAlgorithm: { SHA_256: 'sha256' },
+      computeDigest: (alg, text) => Array.from(crypto.createHash(alg).update(text).digest()).map(b => (b > 127 ? b - 256 : b))
     },
-    MailApp: { sendEmail: m => { if (env.failMail) throw new Error('Service invoked too many times for one day: email'); env.outbox.push(m); } },
+    MailApp: { sendEmail: m => {
+      if (env.failMailTo && m.to === env.failMailTo) throw new Error('Service invoked too many times for one day: email');
+      env.outbox.push(m);
+    } },
     LockService: { getScriptLock: () => ({
       waitLock() { if (env.lockHeld) throw new Error('ΕΛΕΓΧΟΣ: εμφωλευμένο lock (deadlock στο Apps Script)'); env.lockHeld = true; },
       releaseLock() { env.lockHeld = false; } }) },
-    PropertiesService: { getScriptProperties: () => ({ getProperty: k => env.props[k] || null, setProperty: (k, v) => { env.props[k] = v; } }) },
-    ScriptApp: { getService: () => ({ getUrl: () => 'https://script.google.com/macros/s/TEST/exec' }) },
+    PropertiesService: { getScriptProperties: () => ({
+      getProperties: () => Object.assign({}, env.props),
+      deleteProperty: k => { delete env.props[k]; },
+      setProperty: (k, v) => { env.props[k] = v; } }) },
+    CacheService: { getScriptCache: () => ({ get: k => env.cache[k] || null, put: (k, v) => { env.cache[k] = v; }, remove: k => { delete env.cache[k]; } }) },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: s => ({ content: s, setMimeType() { return this; }, getContent() { return s; } }) },
-    HtmlService: { createHtmlOutput: h => ({ html: h, setTitle() { return this; }, getContent() { return h; } }) },
-    SpreadsheetApp: {
-      getActive: () => ({ getSheetByName: n => sheets[n] || null, getUrl: () => 'https://docs.google.com/spreadsheets/d/SHEET', toast: (m) => env.toasts.push(m) }),
-      flush() {}
-    },
-    Date, Math, JSON, Object, String, Number, isNaN, parseFloat, Intl, RegExp, Array, Error, encodeURIComponent
+    Date, Math, JSON, Object, String, Number, isNaN, Intl, RegExp, Array, Error, encodeURIComponent
   };
   const ctx = vm.createContext(sandbox);
   vm.runInContext(code, ctx, { filename: 'Code.gs' });
-  env.ctx = ctx; env.sandbox = sandbox;
+  env.ctx = ctx;
   return env;
 }
 
-module.exports = { loadCodeGs, makeSheet };
+module.exports = { loadCodeGs };

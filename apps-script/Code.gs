@@ -2,12 +2,11 @@
  * ════════════════════════════════════════════════════════════════
  *  Solution Apartments – Backend (Google Apps Script)
  * ════════════════════════════════════════════════════════════════
- *  Δουλεύει μέσα στο Google Sheet σου (container-bound) και κάνει:
- *   • δέχεται τα αιτήματα από το site και τα γράφει στο tab «Κρατήσεις»
- *   • μπλοκάρει αυτόματα τις ημερομηνίες (δεν υπάρχει διπλοκράτηση)
- *   • στέλνει email σε σένα (νέο αίτημα, με κουμπιά Επιβεβαίωση/Απόρριψη)
- *   • στέλνει email στον επισκέπτη όταν αποφασίζεις (επιβεβαίωση, απόρριψη, ακύρωση, λήξη)
- *   • λήγει αυτόματα τα αιτήματα «Σε αναμονή» που δεν απαντήθηκαν
+ *  Δέχεται τα αιτήματα από το site και τα στέλνει ΩΣ EMAIL στο OWNER_EMAIL.
+ *  Δεν υπάρχει Google Sheet και δεν μπλοκάρονται ποτέ ημερομηνίες:
+ *   • στέλνει email σε σένα με όλα τα στοιχεία του αιτήματος
+ *     (πατώντας «Απάντηση» απαντάς κατευθείαν στον επισκέπτη)
+ *   • στέλνει στον επισκέπτη email «Λάβαμε το αίτημά σου»
  *
  *  Οδηγίες εγκατάστασης: βλ. ΟΔΗΓΙΕΣ.md στο repo.
  *  ΠΡΟΣΟΧΗ: μετά από ΚΑΘΕ αλλαγή του κώδικα πρέπει να κάνεις νέο version του deployment
@@ -25,14 +24,15 @@ var SITE_URL = 'https://sofialoukisa.github.io/house/';
 /** Το όνομα που βλέπει ο επισκέπτης ως αποστολέα. */
 var SENDER_NAME = 'Solution Apartments';
 
-/** Πόσες ημέρες μένει ένα αίτημα «Σε αναμονή» πριν λήξει αυτόματα. */
-var PENDING_EXPIRY_DAYS = 3;
-/** Μέγιστος αριθμός αιτημάτων «Σε αναμονή» ανά email ή ανά τηλέφωνο (αντι-κατάχρηση). */
-var MAX_PENDING_PER_CONTACT = 2;
-/** Στέλνεται email στον επισκέπτη όταν λήγει το αίτημά του; */
-var NOTIFY_ON_EXPIRY = true;
 /** Στέλνεται email «Λάβαμε το αίτημά σου» στον επισκέπτη; */
 var SEND_CONFIRMATION_TO_VISITOR = true;
+/** Μέγιστος αριθμός αιτημάτων ανά ημέρα για το ίδιο email ή το ίδιο τηλέφωνο (αντι-κατάχρηση). */
+var MAX_REQUESTS_PER_CONTACT_PER_DAY = 3;
+/**
+ * Μέγιστος αριθμός αιτημάτων συνολικά ανά ημέρα. Η Google επιτρέπει περίπου 100 emails την ημέρα
+ * για κανονικό Gmail και κάθε αίτημα στέλνει 2, οπότε το 45 προστατεύει από «γέμισμα» του ορίου.
+ */
+var MAX_REQUESTS_PER_DAY = 45;
 
 /** Κανόνες κράτησης: ΙΔΙΟΙ με το js/config.js του site. */
 var MIN_DAYS = 1;
@@ -45,30 +45,9 @@ var MIN_FORM_TIME_MS = 3000;
 // ──────────────── ΣΤΑΘΕΡΕΣ (μην τις αλλάξεις) ────────────────
 
 var TIMEZONE = 'Europe/Athens';
-var SHEET_BOOKINGS = 'Κρατήσεις';
-var SHEET_APTS = 'Διαμερίσματα';
 
-var ST_PENDING = 'Σε αναμονή';
-var ST_CONFIRMED = 'Επιβεβαιωμένο';
-var ST_REJECTED = 'Απορρίφθηκε';
-var ST_CANCELLED = 'Ακυρώθηκε';
-var ST_EXPIRED = 'Έληξε';
-var STATUSES = [ST_PENDING, ST_CONFIRMED, ST_REJECTED, ST_CANCELLED, ST_EXPIRED];
-/** Μόνο αυτές οι καταστάσεις μπλοκάρουν ημερομηνίες. */
-var BLOCKING_STATUSES = [ST_PENDING, ST_CONFIRMED];
-
-/** Στήλες του tab «Κρατήσεις» (αρίθμηση από το 1). */
-var COL = {
-  id: 1, requested: 2, aptId: 3, aptName: 4, first: 5, last: 6, email: 7, phone: 8, guests: 9,
-  start: 10, end: 11, days: 12, message: 13, status: 14, note: 15, notified: 16
-};
-var NUM_COLS = 16;
-var BOOKING_HEADERS = ['ID', 'Ημ/νία αιτήματος', 'Διαμέρισμα (id)', 'Διαμέρισμα (όνομα)', 'Όνομα', 'Επώνυμο', 'Email',
-  'Τηλέφωνο', 'Άτομα', 'Έναρξη', 'Λήξη', 'Ημέρες', 'Μήνυμα', 'Κατάσταση',
-  'Σημείωση προς επισκέπτη', 'Τελευταία ειδοποίηση'];
-
-/** Τα διαμερίσματα που δημιουργεί η setup() στο tab «Διαμερίσματα». Δεν υπάρχουν τιμές: συμφωνούνται τηλεφωνικά. */
-var DEFAULT_APARTMENTS = [
+/** Τα διαμερίσματα που δέχονται αιτήματα (το id πρέπει να είναι ίδιο με του js/config.js). */
+var APARTMENTS = [
   { id: 'rentis', name: 'Ισόγειο διαμέρισμα 2 υπνοδωματίων – Άγιος Ιωάννης Ρέντης', area: 'Άγιος Ιωάννης Ρέντης' },
   { id: 'karea', name: 'Γκαρσονιέρα στον Καρέα', area: 'Καρέας' },
   { id: 'acharnon', name: 'Διαμέρισμα 1ου ορόφου – Αχαρνών (Μεγάλου Βασιλείου)', area: 'Αχαρνών' }
@@ -187,64 +166,8 @@ function formatDMY(iso) {
   return p ? pad2(p.d) + '/' + pad2(p.m) + '/' + p.y : '';
 }
 
-/** Κελί ημερομηνίας -> ISO "YYYY-MM-DD". Δέχεται Date, "YYYY-MM-DD" και "dd/mm/yyyy". Αλλιώς null. */
-function normalizeDateCell(v) {
-  if (Object.prototype.toString.call(v) === '[object Date]') {
-    if (isNaN(v.getTime())) return null;
-    return Utilities.formatDate(v, TIMEZONE, 'yyyy-MM-dd');
-  }
-  if (typeof v === 'string') {
-    var s = v.trim();
-    if (parseISO(s)) return s;
-    var m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s);
-    if (m) {
-      var iso = toISO(+m[3], +m[2], +m[1]);
-      if (parseISO(iso)) return iso;
-    }
-  }
-  return null;
-}
-
 // ════════════════════════════════════════════════════════════════
-//  ΚΑΘΑΡΗ ΛΟΓΙΚΗ ΕΙΔΟΠΟΙΗΣΕΩΝ (δεν στέλνει email – ώστε να τεστάρεται)
-// ════════════════════════════════════════════════════════════════
-
-/** Από το κελί «Τελευταία ειδοποίηση» ("Επιβεβαιωμένο · 02/12/2026 14:35") κρατά μόνο την κατάσταση. */
-function lastNotifiedStatus(cell) {
-  return String(cell == null ? '' : cell).split(' · ')[0].trim();
-}
-
-/**
- * Αποφασίζει ΑΝ και ΠΟΙΟ email πρέπει να σταλεί στον επισκέπτη.
- *  status        τρέχουσα κατάσταση της γραμμής
- *  lastNotified  κατάσταση για την οποία στάλθηκε ήδη email ('' αν δεν στάλθηκε ποτέ)
- *  hasEmail      υπάρχει email επισκέπτη (οι χειροκίνητες γραμμές συνήθως δεν έχουν)
- *  notifyOnExpiry ρύθμιση NOTIFY_ON_EXPIRY
- * Επιστρέφει {send: boolean, type: 'confirmed'|'rejected'|'cancelled'|'expired'|null, reason: string}
- */
-function decideNotification(status, lastNotified, hasEmail, notifyOnExpiry) {
-  status = String(status || '').trim();
-  lastNotified = lastNotifiedStatus(lastNotified);
-  if (!hasEmail) return { send: false, type: null, reason: 'no-email' };
-  if (status === lastNotified) return { send: false, type: null, reason: 'already-notified' };
-  var wasConfirmed = lastNotified === ST_CONFIRMED;
-  var negative = [ST_REJECTED, ST_CANCELLED, ST_EXPIRED];
-  // Αν ο επισκέπτης έχει ήδη ενημερωθεί για αρνητική έκβαση, δεν του στέλνουμε δεύτερο αρνητικό email.
-  if (negative.indexOf(status) >= 0 && negative.indexOf(lastNotified) >= 0) return { send: false, type: null, reason: 'already-negative' };
-  if (status === ST_CONFIRMED) return { send: true, type: 'confirmed', reason: 'confirmed' };
-  // Αν ήταν ήδη επιβεβαιωμένο, κάθε αρνητική μετάβαση εκφράζεται ως ακύρωση (πιο ουδέτερη διατύπωση).
-  if (status === ST_CANCELLED) return { send: true, type: 'cancelled', reason: 'cancelled' };
-  if (status === ST_REJECTED) return { send: true, type: wasConfirmed ? 'cancelled' : 'rejected', reason: 'rejected' };
-  if (status === ST_EXPIRED) {
-    if (wasConfirmed) return { send: true, type: 'cancelled', reason: 'expired-after-confirm' };
-    if (!notifyOnExpiry) return { send: false, type: null, reason: 'expiry-notice-off' };
-    return { send: true, type: 'expired', reason: 'expired' };
-  }
-  return { send: false, type: null, reason: 'no-notice-for-status' };   // «Σε αναμονή» ή άγνωστη
-}
-
-// ════════════════════════════════════════════════════════════════
-//  ΕΛΕΓΧΟΣ ΑΙΤΗΜΑΤΟΣ (καθαρή συνάρτηση)
+//  ΕΛΕΓΧΟΣ ΑΙΤΗΜΑΤΟΣ (καθαρές συναρτήσεις)
 // ════════════════════════════════════════════════════════════════
 
 /** Καθαρίζει κείμενο: αφαιρεί χαρακτήρες ελέγχου, κόβει σε maxLen. Στη μονόγραμμη μορφή αφαιρεί και αλλαγές γραμμής. */
@@ -255,22 +178,16 @@ function cleanText(s, maxLen, multiline) {
   return s.trim().slice(0, maxLen);
 }
 
-/** Αποτρέπει formula injection στο Sheet: αν το κείμενο ξεκινά με = + - @ προστίθεται ' μπροστά. */
-function sheetSafe(s) {
-  s = String(s == null ? '' : s);
-  return /^[=+\-@]/.test(s) ? "'" + s : s;
-}
-/** Αντίστροφο του sheetSafe, για όταν διαβάζουμε πίσω από το Sheet. */
-function unSheetSafe(s) {
-  s = String(s == null ? '' : s);
-  return /^'[=+\-@]/.test(s) ? s.slice(1) : s;
-}
-
 function escapeHtml(s) {
   return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
 var EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+function findApartment(id) {
+  for (var i = 0; i < APARTMENTS.length; i++) if (APARTMENTS[i].id === id) return APARTMENTS[i];
+  return null;
+}
 
 /**
  * Ελέγχει ΟΛΑ τα πεδία του αιτήματος (ο server δεν εμπιστεύεται τον client).
@@ -287,7 +204,7 @@ function validateRequest(raw, todayISO) {
 
   var v = {};
   v.apartmentId = String(raw.apartmentId == null ? '' : raw.apartmentId);
-  if (!/^[A-Za-z0-9_-]{1,40}$/.test(v.apartmentId)) return bad('INVALID', 'Μη έγκυρο διαμέρισμα.');
+  if (!findApartment(v.apartmentId)) return bad('INVALID', 'Μη έγκυρο διαμέρισμα.');
 
   v.start = raw.start;
   if (!parseISO(v.start)) return bad('INVALID', 'Μη έγκυρη ημερομηνία έναρξης.');
@@ -310,7 +227,7 @@ function validateRequest(raw, todayISO) {
   v.phone = cleanText(raw.phone, 25, false);
   var digits = v.phone.replace(/[\s\-().]/g, '');
   if (!/^\+?\d{7,15}$/.test(digits)) return bad('INVALID', 'Το τηλέφωνο δεν φαίνεται σωστό.');
-  v.phoneDigits = digits.replace(/^\+/, '');
+  v.phoneDigits = digits.replace(/^\+/, '').replace(/^0+/, '');
 
   if (raw.guests === null || raw.guests === undefined || raw.guests === '') v.guests = '';
   else {
@@ -320,107 +237,8 @@ function validateRequest(raw, todayISO) {
   }
   if (raw.message != null && String(raw.message).length > 1000) return bad('INVALID', 'Το μήνυμα είναι πολύ μεγάλο (μέγιστο 1000 χαρακτήρες).');
   v.message = cleanText(raw.message, 1000, true);
+  v.clientRequestId = /^[A-Za-z0-9_-]{8,64}$/.test(String(raw.requestId || '')) ? String(raw.requestId) : '';
   return { ok: true, value: v };
-}
-
-// ════════════════════════════════════════════════════════════════
-//  ΠΡΟΣΒΑΣΗ ΣΤΟ SHEET
-// ════════════════════════════════════════════════════════════════
-
-function ss_() { return SpreadsheetApp.getActive(); }
-
-function bookingsSheet_() {
-  var sh = ss_().getSheetByName(SHEET_BOOKINGS);
-  if (!sh) throw new Error('Λείπει το tab «' + SHEET_BOOKINGS + '». Τρέξε πρώτα τη συνάρτηση setup().');
-  return sh;
-}
-function apartmentsSheet_() {
-  var sh = ss_().getSheetByName(SHEET_APTS);
-  if (!sh) throw new Error('Λείπει το tab «' + SHEET_APTS + '». Τρέξε πρώτα τη συνάρτηση setup().');
-  return sh;
-}
-
-/** Διαβάζει το tab «Διαμερίσματα» (id, Όνομα, Ενεργό): [{id, name, area, active}] */
-function readApartments() {
-  var sh = apartmentsSheet_();
-  var last = sh.getLastRow();
-  if (last < 2) return [];
-  var rows = sh.getRange(2, 1, last - 1, 3).getValues();
-  var out = [];
-  rows.forEach(function (r) {
-    var id = String(r[0] || '').trim();
-    if (!id) return;
-    var def = null;
-    DEFAULT_APARTMENTS.forEach(function (d) { if (d.id === id) def = d; });
-    out.push({
-      id: id, name: String(r[1] || (def ? def.name : id)), area: def ? def.area : '',
-      active: String(r[2] == null ? '' : r[2]).trim().toUpperCase() !== 'ΟΧΙ'   // μόνο το «ΟΧΙ» απενεργοποιεί
-    });
-  });
-  return out;
-}
-
-function findApartment(id) {
-  var list = readApartments();
-  for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
-  return null;
-}
-
-/** Διαβάζει όλες τις γραμμές του tab «Κρατήσεις» ως αντικείμενα (με rowNum). */
-function readAllBookings() {
-  var sh = bookingsSheet_();
-  var last = sh.getLastRow();
-  if (last < 2) return [];
-  var vals = sh.getRange(2, 1, last - 1, NUM_COLS).getValues();
-  var out = [];
-  vals.forEach(function (r, i) { out.push(rowToObject_(r, i + 2)); });
-  return out;
-}
-
-function rowToObject_(r, rowNum) {
-  var start = normalizeDateCell(r[COL.start - 1]);
-  var end = normalizeDateCell(r[COL.end - 1]);
-  var apt = null;
-  var aptId = String(r[COL.aptId - 1] || '').trim();
-  DEFAULT_APARTMENTS.forEach(function (d) { if (d.id === aptId) apt = d; });
-  return {
-    rowNum: rowNum,
-    id: String(r[COL.id - 1] || ''),
-    requested: r[COL.requested - 1],
-    apartmentId: aptId,
-    aptName: unSheetSafe(r[COL.aptName - 1]),
-    area: apt ? apt.area : '',
-    firstName: unSheetSafe(r[COL.first - 1]), lastName: unSheetSafe(r[COL.last - 1]),
-    email: String(r[COL.email - 1] || '').trim(), phone: unSheetSafe(r[COL.phone - 1]),
-    guests: r[COL.guests - 1], start: start, end: end, days: (start && end) ? diffDays(start, end) : '',
-    message: unSheetSafe(r[COL.message - 1]),
-    status: String(r[COL.status - 1] || '').trim(),
-    note: unSheetSafe(r[COL.note - 1]),
-    notified: String(r[COL.notified - 1] || '')
-  };
-}
-
-/** Μόνο οι μπλοκαρισμένες κρατήσεις, σε ελάχιστη μορφή [{apartmentId,start,end}]. */
-function blockingBookings_(all) {
-  var out = [];
-  all.forEach(function (b) {
-    if (BLOCKING_STATUSES.indexOf(b.status) < 0) return;
-    if (!b.apartmentId || !b.start || !b.end || b.start >= b.end) return;
-    out.push({ apartmentId: b.apartmentId, start: b.start, end: b.end });
-  });
-  return out;
-}
-
-function newRequestId_(existing) {
-  var chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  var day = todayAthens().replace(/-/g, '');
-  for (var tries = 0; tries < 50; tries++) {
-    var s = '';
-    for (var i = 0; i < 4; i++) s += chars.charAt(Math.floor(Math.random() * chars.length));
-    var id = 'PA-' + day + '-' + s;
-    if (existing.indexOf(id) < 0) return id;
-  }
-  throw new Error('Δεν δημιουργήθηκε μοναδικό ID.');
 }
 
 // ════════════════════════════════════════════════════════════════
@@ -431,324 +249,113 @@ function json_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }
 
-function doGet(e) {
-  var p = (e && e.parameter) || {};
-  try {
-    if (p.action === 'availability') return json_(availability_());
-    if (p.action === 'confirm' || p.action === 'reject') return decisionPage_(p.action, String(p.id || ''), String(p.token || ''));
-    return json_({ ok: true, service: 'Solution Apartments' });
-  } catch (err) {
-    Logger.log('doGet σφάλμα: ' + err + (err && err.stack ? '\n' + err.stack : ''));
-    return json_({ ok: false, code: 'ERROR', message: 'Παρουσιάστηκε σφάλμα. Δοκίμασε ξανά σε λίγο.' });
-  }
+/** Απλός έλεγχος ότι το web app τρέχει: ανοίγεις το URL /exec στον browser και βλέπεις {"ok":true,...}. */
+function doGet() {
+  return json_({ ok: true, service: 'Solution Apartments' });
 }
 
 function doPost(e) {
   try {
-    if (e && e.parameter && e.parameter.decide) return handleDecisionPost_(e.parameter);
     var raw = JSON.parse(e.postData.contents);
-    return json_(submitBooking(raw));
+    return json_(submitRequest(raw));
   } catch (err) {
     Logger.log('doPost σφάλμα: ' + err + (err && err.stack ? '\n' + err.stack : ''));
-    return json_({ ok: false, code: 'ERROR', message: 'Παρουσιάστηκε σφάλμα. Δοκίμασε ξανά ή επικοινώνησε μαζί μου.' });
+    return json_({ ok: false, code: 'ERROR', message: 'Παρουσιάστηκε σφάλμα. Δοκίμασε ξανά ή επικοινώνησε μαζί μας.' });
   }
 }
 
-/** Δημόσια διαθεσιμότητα: ΜΟΝΟ ποια διαμερίσματα είναι ενεργά και οι μπλοκαρισμένες ημερομηνίες, κανένα προσωπικό στοιχείο. */
-function availability_() {
-  return {
-    ok: true,
-    apartments: readApartments().map(function (a) { return { id: a.id, active: a.active }; }),
-    bookings: blockingBookings_(readAllBookings())
-  };
+function newRequestId_() {
+  var chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', s = '';
+  for (var i = 0; i < 4; i++) s += chars.charAt(Math.floor(Math.random() * chars.length));
+  return 'PA-' + todayAthens().replace(/-/g, '') + '-' + s;
 }
 
-/** Καταχώρηση νέου αιτήματος. Επιστρέφει {ok:true,id} ή {ok:false,code,message}. */
-function submitBooking(raw) {
-  var lock = LockService.getScriptLock();
-  lock.waitLock(30000);
-  var created = null, failure = null;
-  try {
-    var v = validateRequest(raw, todayAthens());
-    if (!v.ok) {
-      failure = { ok: false, code: v.code, message: v.message };
-    } else {
-      var req = v.value;
-      var apt = findApartment(req.apartmentId);
-      if (!apt || !apt.active) {
-        failure = { ok: false, code: 'INVALID', message: 'Το διαμέρισμα δεν είναι διαθέσιμο αυτή τη στιγμή.' };
-      } else {
-        var all = readAllBookings();
-        if (!isRangeFree(blockingBookings_(all), apt.id, req.start, req.end)) {
-          failure = { ok: false, code: 'CONFLICT', message: 'Οι ημερομηνίες μόλις δεσμεύτηκαν από άλλον ενδιαφερόμενο.' };
-        } else if (countPendingFor_(all, req) >= MAX_PENDING_PER_CONTACT) {
-          failure = { ok: false, code: 'RATE_LIMIT', message: 'Έχεις ήδη ' + MAX_PENDING_PER_CONTACT + ' αιτήματα που περιμένουν απάντηση. Θα επικοινωνήσω μαζί σου σύντομα.' };
-        } else {
-          var id = newRequestId_(all.map(function (b) { return b.id; }));
-          var phoneCell = /^\+\d/.test(req.phone) ? req.phone : sheetSafe(req.phone);
-          var now = new Date();
-          var rowVals = [id, now, apt.id, sheetSafe(apt.name), sheetSafe(req.firstName), sheetSafe(req.lastName), req.email,
-            phoneCell, req.guests, req.start, req.end, req.days,
-            sheetSafe(req.message), ST_PENDING, '', ''];
-          var sh = bookingsSheet_();
-          var rowNum = sh.getLastRow() + 1;
-          sh.getRange(rowNum, 1, 1, NUM_COLS).setValues([rowVals]);
-          SpreadsheetApp.flush();
-          created = rowToObject_(rowVals, rowNum);
-          created.requested = now;
-        }
-      }
-    }
-  } finally {
-    lock.releaseLock();
-  }
-  if (failure) return failure;
-
-  // Emails ΜΕΤΑ την απελευθέρωση του lock. Αν αποτύχουν, το αίτημα μένει στο Sheet.
-  try { sendOwnerEmail_(created); } catch (err) { Logger.log('Αποτυχία email προς τον owner (' + created.id + '): ' + err); }
-  if (SEND_CONFIRMATION_TO_VISITOR) {
-    try {
-      sendVisitorEmail_('received', created);
-      var lk = LockService.getScriptLock(); lk.waitLock(10000);
-      try { bookingsSheet_().getRange(created.rowNum, COL.notified).setValue(ST_PENDING + ' · ' + nowStamp_()); } finally { lk.releaseLock(); }
-    } catch (err2) { Logger.log('Αποτυχία email προς τον επισκέπτη (' + created.id + '): ' + err2); }
-  }
-  return { ok: true, id: created.id };
+function sha_(text) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, text).map(function (b) { return ((b & 0xff) + 0x100).toString(16).slice(1); }).join('').slice(0, 24);
 }
-
-function countPendingFor_(all, req) {
-  var n = 0;
-  all.forEach(function (b) {
-    if (b.status !== ST_PENDING) return;
-    var sameEmail = b.email && b.email.toLowerCase() === req.email.toLowerCase();
-    var samePhone = b.phone && String(b.phone).replace(/[^\d]/g, '').replace(/^0+/, '') === req.phoneDigits.replace(/^0+/, '');
-    if (sameEmail || samePhone) n++;
-  });
-  return n;
-}
-
-function nowStamp_() { return Utilities.formatDate(new Date(), TIMEZONE, 'dd/MM/yyyy HH:mm'); }
-
-// ════════════════════════════════════════════════════════════════
-//  ΑΠΟΦΑΣΗ ΑΠΟ ΤΟ EMAIL (σύνδεσμοι με μυστικό token)
-// ════════════════════════════════════════════════════════════════
-
-function tokenSecret_() {
-  var props = PropertiesService.getScriptProperties();
-  var s = props.getProperty('TOKEN_SECRET');
-  if (!s) throw new Error('Λείπει το μυστικό των συνδέσμων. Τρέξε τη συνάρτηση setup().');
-  return s;
-}
-
-function toHex_(bytes) {
-  return bytes.map(function (b) { return ((b & 0xff) + 0x100).toString(16).slice(1); }).join('');
-}
-
-/** HMAC-SHA256 του «id|action» με το μυστικό των Script Properties. Δεν μαντεύεται. */
-function makeToken_(id, action) {
-  return toHex_(Utilities.computeHmacSha256Signature(id + '|' + action, tokenSecret_()));
-}
-
-function tokenOk_(id, action, token) {
-  if (!id || !token) return false;
-  var expected = makeToken_(id, action);
-  if (expected.length !== token.length) return false;
-  var diff = 0;
-  for (var i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ token.charCodeAt(i);
-  return diff === 0;
-}
-
-function webAppUrl_() { return ScriptApp.getService().getUrl(); }
-
-function decisionUrl_(action, id) {
-  return webAppUrl_() + '?action=' + action + '&id=' + encodeURIComponent(id) + '&token=' + makeToken_(id, action);
-}
-
-function findById_(id) {
-  var all = readAllBookings();
-  for (var i = 0; i < all.length; i++) if (all[i].id === id) return all[i];
-  return null;
-}
-
-function htmlPage_(title, bodyHtml) {
-  var html = '<!doctype html><html lang="el"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
-    '<title>' + escapeHtml(title) + '</title></head><body style="margin:0;background:#faf7f2;font-family:Arial,Helvetica,sans-serif;color:#1f2a2e">' +
-    '<div style="max-width:520px;margin:32px auto;padding:0 16px"><div style="background:#fff;border-radius:14px;padding:28px;box-shadow:0 2px 14px rgba(0,0,0,.08)">' +
-    '<p style="margin:0 0 16px;font-weight:700;color:#9c4a2b">' + escapeHtml(SENDER_NAME) + '</p>' + bodyHtml + '</div></div></body></html>';
-  return HtmlService.createHtmlOutput(html).setTitle(title);
-}
-
-function summaryHtml_(r) {
-  return '<p style="margin:0 0 16px;line-height:1.6"><b>' + escapeHtml(r.id) + '</b><br>' + escapeHtml(r.aptName) + '<br>' +
-    escapeHtml(formatDMY(r.start)) + ' → ' + escapeHtml(formatDMY(r.end)) + ' (' + escapeHtml(daysText_(r.days)) + ')<br>' +
-    escapeHtml(r.firstName + ' ' + r.lastName) + '</p>';
-}
-
-/** Βήμα 1 (GET): δείχνει σελίδα επιβεβαίωσης. ΔΕΝ αλλάζει τίποτα (προστασία από email scanners). */
-function decisionPage_(action, id, token) {
-  if (!tokenOk_(id, action, token)) {
-    return htmlPage_('Μη έγκυρος σύνδεσμος', '<h2>Μη έγκυρος σύνδεσμος</h2><p>Ο σύνδεσμος δεν είναι έγκυρος ή έχει λήξει. Μπορείς να αλλάξεις την κατάσταση του αιτήματος απευθείας στο Google Sheet.</p>');
-  }
-  var r = findById_(id);
-  if (!r) return htmlPage_('Δεν βρέθηκε', '<h2>Το αίτημα δεν βρέθηκε</h2><p>Ίσως έχει διαγραφεί από το Google Sheet.</p>');
-  if (r.status !== ST_PENDING) {
-    return htmlPage_('Δεν υπάρχει κάτι να γίνει', '<h2>Δεν υπάρχει κάτι να γίνει</h2>' + summaryHtml_(r) +
-      '<p>Το αίτημα έχει ήδη την κατάσταση «<b>' + escapeHtml(r.status) + '</b>», οπότε δεν έγινε καμία αλλαγή και δεν στάλθηκε email. ' +
-      'Αν χρειάζεται να το αλλάξεις, άλλαξε την κατάσταση στο Google Sheet.</p>');
-  }
-  var confirm = action === 'confirm';
-  var form = '<form method="post" action="' + escapeHtml(webAppUrl_()) + '" target="_top">' +
-    '<input type="hidden" name="decide" value="1"><input type="hidden" name="action" value="' + action + '">' +
-    '<input type="hidden" name="id" value="' + escapeHtml(id) + '"><input type="hidden" name="token" value="' + escapeHtml(token) + '">' +
-    '<button type="submit" style="background:' + (confirm ? '#2f6b4f' : '#b3261e') + ';color:#fff;border:0;border-radius:999px;padding:12px 24px;font-size:16px;font-weight:700;cursor:pointer">' +
-    (confirm ? 'Ναι, επιβεβαίωση' : 'Ναι, απόρριψη') + '</button></form>';
-  return htmlPage_(confirm ? 'Επιβεβαίωση αιτήματος' : 'Απόρριψη αιτήματος',
-    '<h2>' + (confirm ? 'Να επιβεβαιωθεί το αίτημα;' : 'Να απορριφθεί το αίτημα;') + '</h2>' + summaryHtml_(r) +
-    '<p>Ο επισκέπτης θα ενημερωθεί αυτόματα με email.</p>' + form);
-}
-
-/** Βήμα 2 (POST): η πραγματική αλλαγή της κατάστασης. */
-function handleDecisionPost_(p) {
-  var action = String(p.action || ''), id = String(p.id || ''), token = String(p.token || '');
-  if ((action !== 'confirm' && action !== 'reject') || !tokenOk_(id, action, token)) {
-    return htmlPage_('Μη έγκυρος σύνδεσμος', '<h2>Μη έγκυρος σύνδεσμος</h2><p>Δεν έγινε καμία αλλαγή.</p>');
-  }
-  var lock = LockService.getScriptLock();
-  lock.waitLock(30000);
-  var r, changed = false;
-  try {
-    r = findById_(id);
-    if (r && r.status === ST_PENDING) {
-      var newStatus = action === 'confirm' ? ST_CONFIRMED : ST_REJECTED;
-      bookingsSheet_().getRange(r.rowNum, COL.status).setValue(newStatus);
-      SpreadsheetApp.flush();
-      r.status = newStatus; changed = true;
-    }
-  } finally {
-    lock.releaseLock();
-  }
-  if (!r) return htmlPage_('Δεν βρέθηκε', '<h2>Το αίτημα δεν βρέθηκε</h2>');
-  if (!changed) {
-    return htmlPage_('Δεν υπάρχει κάτι να γίνει', '<h2>Δεν υπάρχει κάτι να γίνει</h2>' + summaryHtml_(r) +
-      '<p>Το αίτημα έχει ήδη την κατάσταση «<b>' + escapeHtml(r.status) + '</b>». Δεν έγινε αλλαγή και δεν στάλθηκε νέο email.</p>');
-  }
-  // Οι αλλαγές από script δεν πυροδοτούν το onEdit, γι' αυτό καλούμε απευθείας την αποστολή.
-  var res = notifyVisitorForRow(r.rowNum);
-  var msg = action === 'confirm' ? 'Το αίτημα <b>' + escapeHtml(id) + '</b> επιβεβαιώθηκε' : 'Το αίτημα <b>' + escapeHtml(id) + '</b> απορρίφθηκε';
-  msg += res.sent ? ' και ο ενοικιαστής ενημερώθηκε με email.' : '.';
-  if (!res.sent && res.error) msg += '<br><br><b>Προσοχή:</b> το email προς τον επισκέπτη δεν στάλθηκε (' + escapeHtml(res.error) + '). Στο Google Sheet, από το μενού «Solution Apartments», διάλεξε «Επανάληψη αποστολής ειδοποιήσεων».';
-  return htmlPage_('Έγινε', '<h2>Έγινε</h2><p>' + msg + '</p>' + summaryHtml_(r));
-}
-
-// ════════════════════════════════════════════════════════════════
-//  ΕΙΔΟΠΟΙΗΣΗ ΕΠΙΣΚΕΠΤΗ (idempotent, με lock)
-// ════════════════════════════════════════════════════════════════
 
 /**
- * Στέλνει στον επισκέπτη το email που αντιστοιχεί στην τρέχουσα κατάσταση της γραμμής,
- * ΜΟΝΟ αν δεν έχει ήδη σταλεί για αυτή την κατάσταση. Η «Τελευταία ειδοποίηση» ενημερώνεται
- * μόνο μετά από επιτυχή αποστολή. Επιστρέφει {sent, reason?, error?}.
+ * Αυξάνει έναν ημερήσιο μετρητή και επιστρέφει false αν ξεπεράστηκε το όριο.
+ * Οι μετρητές αποθηκεύονται στα Script Properties, με την ημερομηνία στο κλειδί, και οι παλιοί σβήνονται.
  */
-function notifyVisitorForRow(rowNum) {
-  var lock = LockService.getScriptLock();
-  lock.waitLock(30000);
-  try {
-    var sh = bookingsSheet_();
-    var r = rowToObject_(sh.getRange(rowNum, 1, 1, NUM_COLS).getValues()[0], rowNum);
-    var d = decideNotification(r.status, r.notified, !!r.email && EMAIL_RE.test(r.email), NOTIFY_ON_EXPIRY);
-    if (!d.send) return { sent: false, reason: d.reason };
-    try {
-      sendVisitorEmail_(d.type, r);
-    } catch (err) {
-      Logger.log('Αποτυχία email (' + (r.id || 'γραμμή ' + rowNum) + ', ' + d.type + '): ' + err);
-      try { sh.getRange(rowNum, COL.notified).setNote('Η αποστολή email απέτυχε (' + nowStamp_() + '): ' + err + '\nΜενού «Solution Apartments» → «Επανάληψη αποστολής ειδοποιήσεων».'); } catch (e2) { /* αγνοείται */ }
-      return { sent: false, error: String(err) };
-    }
-    var cell = sh.getRange(rowNum, COL.notified);
-    cell.setValue(r.status + ' · ' + nowStamp_());
-    try { cell.clearNote(); } catch (e3) { /* αγνοείται */ }
-    return { sent: true, type: d.type };
-  } finally {
-    lock.releaseLock();
+function bumpCounters_(keys, limits, day) {
+  var props = PropertiesService.getScriptProperties();
+  var all = props.getProperties();
+  Object.keys(all).forEach(function (k) { if (k.indexOf('c:') === 0 && k.indexOf('c:' + day + ':') !== 0) props.deleteProperty(k); });
+  for (var i = 0; i < keys.length; i++) {
+    var n = parseInt(all['c:' + day + ':' + keys[i]] || '0', 10);
+    if (n >= limits[i]) return false;
   }
-}
-
-/** Installable trigger: αντιδρά ΜΟΝΟ σε αλλαγή της στήλης «Κατάσταση» στο tab «Κρατήσεις». */
-function onSheetEdit(e) {
-  try {
-    if (!e || !e.range) return;
-    var sh = e.range.getSheet();
-    if (sh.getName() !== SHEET_BOOKINGS) return;
-    if (e.range.getColumn() > COL.status || e.range.getLastColumn() < COL.status) return;
-    var first = Math.max(2, e.range.getRow()), last = Math.min(e.range.getLastRow(), first + 49);
-    var failed = 0, sent = 0;
-    for (var row = first; row <= last; row++) {
-      var res = notifyVisitorForRow(row);
-      if (res.sent) sent++;
-      if (res.error) failed++;
-    }
-    if (failed) ss_().toast('Η αποστολή email στον επισκέπτη απέτυχε. Δες το σχόλιο στο κελί «Τελευταία ειδοποίηση».', 'Solution Apartments', 10);
-    else if (sent) ss_().toast('Στάλθηκε ενημέρωση στον επισκέπτη.', 'Solution Apartments', 5);
-  } catch (err) {
-    Logger.log('onSheetEdit σφάλμα: ' + err);
-  }
-}
-
-/** Δοκιμάζει ξανά τις ειδοποιήσεις που απέτυχαν (γραμμές που δημιούργησε το site, δηλ. έχουν ID). */
-function retryFailedNotifications() {
-  var all = readAllBookings(), sent = 0, failed = 0;
-  all.forEach(function (b) {
-    if (!/^PA-/.test(b.id)) return;
-    var d = decideNotification(b.status, b.notified, !!b.email && EMAIL_RE.test(b.email), NOTIFY_ON_EXPIRY);
-    if (!d.send) return;
-    var res = notifyVisitorForRow(b.rowNum);
-    if (res.sent) sent++; else if (res.error) failed++;
+  keys.forEach(function (k) {
+    var n = parseInt(all['c:' + day + ':' + k] || '0', 10);
+    props.setProperty('c:' + day + ':' + k, String(n + 1));
   });
-  var msg = 'Στάλθηκαν: ' + sent + ' · Απέτυχαν: ' + failed;
-  Logger.log(msg);
-  try { ss_().toast(msg, 'Solution Apartments', 8); } catch (e) { /* αγνοείται */ }
+  return true;
 }
 
-/** Trigger κάθε ώρα: τα «Σε αναμονή» που ξεπέρασαν PENDING_EXPIRY_DAYS γίνονται «Έληξε». */
-function expirePending() {
+/**
+ * Παραλαβή αιτήματος: έλεγχος, όρια αντι-κατάχρησης, email σε σένα (και στον επισκέπτη).
+ * Επιστρέφει {ok:true,id} ή {ok:false,code,message}.
+ * Αν το email προς εσένα αποτύχει, επιστρέφεται ΣΦΑΛΜΑ (αλλιώς το αίτημα θα χανόταν χωρίς να το μάθει κανείς).
+ */
+function submitRequest(raw) {
+  var today = todayAthens();
+  var v = validateRequest(raw, today);
+  if (!v.ok) return { ok: false, code: v.code, message: v.message };
+  var req = v.value;
+  var apt = findApartment(req.apartmentId);
+
+  var cache = CacheService.getScriptCache();
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
-  var expiredRows = [];
+  var id;
   try {
-    var sh = bookingsSheet_();
-    var cutoff = new Date().getTime() - PENDING_EXPIRY_DAYS * MS_DAY;
-    readAllBookings().forEach(function (b) {
-      if (b.status !== ST_PENDING) return;
-      if (Object.prototype.toString.call(b.requested) !== '[object Date]') return;   // χειροκίνητες γραμμές δεν λήγουν
-      if (b.requested.getTime() > cutoff) return;
-      sh.getRange(b.rowNum, COL.status).setValue(ST_EXPIRED);
-      expiredRows.push(b.rowNum);
-    });
-    if (expiredRows.length) SpreadsheetApp.flush();
+    // Ίδιο requestId (π.χ. αυτόματη επανάληψη του browser) δεν ξαναστέλνει email.
+    if (req.clientRequestId) {
+      var seen = cache.get('req:' + req.clientRequestId);
+      if (seen) return { ok: true, id: seen };
+    }
+    var okLimits = bumpCounters_(
+      ['all', 'e:' + sha_(req.email.toLowerCase()), 'p:' + sha_(req.phoneDigits)],
+      [MAX_REQUESTS_PER_DAY, MAX_REQUESTS_PER_CONTACT_PER_DAY, MAX_REQUESTS_PER_CONTACT_PER_DAY], today);
+    if (!okLimits) {
+      return { ok: false, code: 'RATE_LIMIT', message: 'Έχουν σταλεί πολλά αιτήματα σήμερα. Δοκίμασε αύριο ή επικοινώνησε μαζί μας τηλεφωνικά.' };
+    }
+    id = newRequestId_();
+    if (req.clientRequestId) cache.put('req:' + req.clientRequestId, id, 21600);
   } finally {
     lock.releaseLock();
   }
-  expiredRows.forEach(function (rowNum) { notifyVisitorForRow(rowNum); });
-  return expiredRows.length;
+
+  var r = {
+    id: id, requested: new Date(), aptName: apt.name, area: apt.area, start: req.start, end: req.end, days: req.days,
+    firstName: req.firstName, lastName: req.lastName, email: req.email, phone: req.phone, guests: req.guests, message: req.message
+  };
+  try {
+    sendOwnerEmail_(r);
+  } catch (err) {
+    Logger.log('Αποτυχία email προς τον owner (' + id + '): ' + err);
+    if (req.clientRequestId) cache.remove('req:' + req.clientRequestId);   // να επιτραπεί νέα προσπάθεια
+    return { ok: false, code: 'ERROR', message: 'Το αίτημα δεν μπόρεσε να σταλεί. Δοκίμασε ξανά ή επικοινώνησε μαζί μας.' };
+  }
+  if (SEND_CONFIRMATION_TO_VISITOR) {
+    try { sendVisitorEmail_(r); } catch (err2) { Logger.log('Αποτυχία email προς τον επισκέπτη (' + id + '): ' + err2); }
+  }
+  return { ok: true, id: id };
 }
 
 // ════════════════════════════════════════════════════════════════
 //  EMAILS
 // ════════════════════════════════════════════════════════════════
 
-
 function nl2br_(s) { return escapeHtml(s).replace(/\n/g, '<br>'); }
-
-function sheetUrl_() { return ss_().getUrl(); }
 
 function daysText_(n) { return n == 1 ? '1 ημέρα' : n + ' ημέρες'; }
 
 /** Γραμμές σύνοψης [[ετικέτα, τιμή], ...] κοινές για τα emails. */
 function summaryRows_(r) {
-  var rows = [['Διαμέρισμα', r.aptName],
-    ['Έναρξη', formatDMY(r.start)], ['Λήξη (ημέρα παράδοσης)', formatDMY(r.end)], ['Διάρκεια', daysText_(r.days)]];
-  rows.push(['Κωδικός αιτήματος', r.id]);
-  return rows;
+  return [['Διαμέρισμα', r.aptName], ['Έναρξη', formatDMY(r.start)], ['Λήξη (ημέρα παράδοσης)', formatDMY(r.end)],
+    ['Διάρκεια', daysText_(r.days)], ['Κωδικός αιτήματος', r.id]];
 }
 
 function tableHtml_(rows) {
@@ -761,10 +368,6 @@ function tableHtml_(rows) {
 }
 
 function tableText_(rows) { return rows.map(function (r) { return r[0] + ': ' + r[1]; }).join('\n'); }
-
-function buttonHtml_(url, label, color) {
-  return '<a href="' + escapeHtml(url) + '" style="display:inline-block;background:' + color + ';color:#fff;text-decoration:none;font-weight:700;padding:12px 22px;border-radius:999px;margin:0 8px 8px 0">' + escapeHtml(label) + '</a>';
-}
 
 function shellHtml_(innerHtml, footerHtml) {
   return '<div style="background:#faf7f2;padding:24px 12px;font-family:Arial,Helvetica,sans-serif;color:#1f2a2e">' +
@@ -784,168 +387,64 @@ function contactLinesHtml_() {
   return h;
 }
 
-/** Email προς τον owner για νέο αίτημα, με κουμπιά Επιβεβαίωση / Απόρριψη. */
+/** Email προς εσένα: όλα τα στοιχεία του αιτήματος. Το replyTo είναι το email του επισκέπτη. */
 function sendOwnerEmail_(r) {
   var rows = summaryRows_(r);
-  var contact = [['Ονοματεπώνυμο', r.firstName + ' ' + r.lastName], ['Email', r.email], ['Τηλέφωνο', r.phone]];
+  var contact = [['Ονοματεπώνυμο', r.firstName + ' ' + r.lastName], ['Τηλέφωνο', r.phone], ['Email', r.email]];
   if (r.guests !== '' && r.guests != null) contact.push(['Άτομα', String(r.guests)]);
   var requested = Utilities.formatDate(r.requested, TIMEZONE, 'dd/MM/yyyy HH:mm');
-  var confirmUrl = decisionUrl_('confirm', r.id), rejectUrl = decisionUrl_('reject', r.id);
   var subject = 'Νέο αίτημα: ' + r.aptName + ' · ' + formatDMY(r.start) + ' → ' + formatDMY(r.end) + ' · ' + r.firstName + ' ' + r.lastName;
 
   var html = shellHtml_(
     '<h2 style="margin:0 0 8px;font-size:20px">Νέο αίτημα ενοικίασης</h2>' +
-    '<p style="margin:0 0 8px;color:#55616a">Ημερομηνία αιτήματος: ' + escapeHtml(requested) + '</p>' +
+    '<p style="margin:0 0 12px;color:#55616a">Ημερομηνία αιτήματος: ' + escapeHtml(requested) + '</p>' +
+    '<p style="margin:0 0 12px;background:#f3e1d8;padding:12px;border-radius:8px;line-height:1.5"><b>Να τον καλέσεις:</b> ' + escapeHtml(r.phone) +
+    '<br>Επιβεβαίωσε τη διαθεσιμότητα και συμφωνήστε την τιμή ανά ημέρα. Μπορείς και να απαντήσεις σε αυτό το email: η απάντηση πηγαίνει στον επισκέπτη.</p>' +
     tableHtml_(rows) + '<h3 style="margin:20px 0 0;font-size:16px">Στοιχεία επισκέπτη</h3>' + tableHtml_(contact) +
-    (r.message ? '<h3 style="margin:20px 0 6px;font-size:16px">Μήνυμα</h3><p style="margin:0 0 16px;background:#faf7f2;padding:12px;border-radius:8px;line-height:1.5">' + nl2br_(r.message) + '</p>' : '') +
-    '<p style="margin:20px 0 12px;background:#f3e1d8;padding:12px;border-radius:8px;line-height:1.5"><b>Να τον καλέσεις:</b> ' + escapeHtml(r.phone) + '<br>Για να συμφωνήσετε την τιμή ανά ημέρα. Στο site δεν εμφανίζονται τιμές.</p>' +
-    '<p style="margin:20px 0 8px">Οι ημερομηνίες είναι ήδη κρατημένες προσωρινά. Απόφαση:</p>' +
-    buttonHtml_(confirmUrl, '✔ Επιβεβαίωση', '#2f6b4f') + buttonHtml_(rejectUrl, '✖ Απόρριψη', '#b3261e') +
-    '<p style="margin:16px 0 0;font-size:13px"><a href="' + escapeHtml(sheetUrl_()) + '" style="color:#9c4a2b">Άνοιγμα του Google Sheet</a> · ' +
-    'Μπορείς επίσης να αλλάξεις την «Κατάσταση» απευθείας στο Sheet.</p>',
-    'Αν δεν αποφασίσεις μέσα σε ' + PENDING_EXPIRY_DAYS + ' ημέρες, το αίτημα λήγει αυτόματα και οι ημερομηνίες ελευθερώνονται. Αν απαντήσεις σε αυτό το email, η απάντηση πηγαίνει στον επισκέπτη.');
+    (r.message ? '<h3 style="margin:20px 0 6px;font-size:16px">Μήνυμα</h3><p style="margin:0 0 16px;background:#faf7f2;padding:12px;border-radius:8px;line-height:1.5">' + nl2br_(r.message) + '</p>' : ''),
+    'Οι ημερομηνίες δεν δεσμεύονται αυτόματα: μπορεί να υπάρχουν και άλλα αιτήματα για τις ίδιες ημέρες. Αν απαντήσεις σε αυτό το email, η απάντηση πηγαίνει στον επισκέπτη.');
 
-  var text = 'ΝΕΟ ΑΙΤΗΜΑ ΕΝΟΙΚΙΑΣΗΣ\nΗμερομηνία αιτήματος: ' + requested + '\n\n' + tableText_(rows) + '\n\nΣτοιχεία επισκέπτη\n' + tableText_(contact) +
-    (r.message ? '\n\nΜήνυμα:\n' + r.message : '') + '\n\nΝΑ ΤΟΝ ΚΑΛΕΣΕΙΣ: ' + r.phone + ' (για να συμφωνήσετε την τιμή ανά ημέρα· στο site δεν εμφανίζονται τιμές)\n\n✔ Επιβεβαίωση: ' + confirmUrl + '\n✖ Απόρριψη: ' + rejectUrl +
-    '\n\nGoogle Sheet: ' + sheetUrl_() + '\nΑν δεν αποφασίσεις σε ' + PENDING_EXPIRY_DAYS + ' ημέρες, το αίτημα λήγει αυτόματα.';
+  var text = 'ΝΕΟ ΑΙΤΗΜΑ ΕΝΟΙΚΙΑΣΗΣ\nΗμερομηνία αιτήματος: ' + requested + '\n\nΝΑ ΤΟΝ ΚΑΛΕΣΕΙΣ: ' + r.phone +
+    '\n(επιβεβαίωσε τη διαθεσιμότητα και συμφωνήστε την τιμή ανά ημέρα)\n\n' + tableText_(rows) + '\n\nΣτοιχεία επισκέπτη\n' + tableText_(contact) +
+    (r.message ? '\n\nΜήνυμα:\n' + r.message : '') + '\n\nΑν απαντήσεις σε αυτό το email, η απάντηση πηγαίνει στον επισκέπτη.';
 
   MailApp.sendEmail({ to: OWNER_EMAIL, subject: subject, body: text, htmlBody: html, name: SENDER_NAME, replyTo: r.email });
 }
 
-/** Email προς τον επισκέπτη. type: received | confirmed | rejected | cancelled | expired */
-function sendVisitorEmail_(type, r) {
+/** Email προς τον επισκέπτη «Λάβαμε το αίτημά σου». Χωρίς υποσχέσεις κράτησης. */
+function sendVisitorEmail_(r) {
   var rows = summaryRows_(r);
-  var hello = 'Γεια σου ' + r.firstName + ',';
-  var title, lines = [], afterTable = [];
-  var siteLine = SITE_URL ? 'Μπορείς να δεις άλλες ημερομηνίες ή άλλα διαμερίσματα στο ' + SITE_URL : '';
-
-  if (type === 'received') {
-    title = 'Λάβαμε το αίτημά σου';
-    lines = ['Ευχαριστούμε για το ενδιαφέρον! Λάβαμε το αίτημά σου και οι ημερομηνίες έχουν κρατηθεί προσωρινά για σένα.',
-      'Ο υπεύθυνος του καταλύματος θα σε καλέσει σύντομα στο τηλέφωνο που άφησες (' + r.phone + ') και θα σε ενημερώσει για τις τιμές ανά ημέρα, ώστε να συνεννοηθείτε.',
-      'Αν δεν υπάρξει απόφαση μέσα σε ' + PENDING_EXPIRY_DAYS + ' ημέρες, το αίτημα λήγει αυτόματα και οι ημερομηνίες ελευθερώνονται.'];
-  } else if (type === 'confirmed') {
-    title = 'Το αίτημά σου επιβεβαιώθηκε';
-    lines = ['Το αίτημά σου επιβεβαιώθηκε.'];
-    afterTable = ['Θα επικοινωνήσουμε μαζί σου για να κανονίσουμε τη συμφωνία, την τιμή και την παράδοση του διαμερίσματος. Μπορείς και εσύ να επικοινωνήσεις απευθείας μαζί μας:'];
-  } else if (type === 'rejected') {
-    title = 'Σχετικά με το αίτημά σου';
-    lines = ['Σε ευχαριστώ για το ενδιαφέρον. Δυστυχώς δεν μπορώ να ολοκληρώσω το αίτημά σου για τις συγκεκριμένες ημερομηνίες και οι ημερομηνίες έχουν αποδεσμευτεί.'];
-    if (siteLine) afterTable = [siteLine];
-  } else if (type === 'cancelled') {
-    title = 'Ακύρωση αιτήματος';
-    lines = ['Σε ενημερώνω ότι το αίτημά σου ακυρώθηκε και οι ημερομηνίες έχουν αποδεσμευτεί.'];
-    if (siteLine) afterTable = [siteLine];
-  } else if (type === 'expired') {
-    title = 'Το αίτημά σου έληξε';
-    lines = ['Το αίτημά σου έληξε και οι ημερομηνίες αποδεσμεύτηκαν. Αν ενδιαφέρεσαι ακόμα, κάνε νέο αίτημα από το site' + (SITE_URL ? ': ' + SITE_URL : '.')];
-  } else {
-    throw new Error('Άγνωστος τύπος email: ' + type);
-  }
-
-  var noteBlockHtml = '', noteBlockText = '';
-  if (type !== 'received' && type !== 'expired' && r.note) {
-    noteBlockHtml = '<h3 style="margin:20px 0 6px;font-size:16px">Σημείωση</h3><p style="margin:0 0 16px;background:#faf7f2;padding:12px;border-radius:8px;line-height:1.5">' + nl2br_(r.note) + '</p>';
-    noteBlockText = '\n\nΣημείωση:\n' + r.note;
-  }
-  var showContact = (type === 'confirmed' || type === 'received');
-
+  var title = 'Λάβαμε το αίτημά σου';
+  var lines = [
+    'Γεια σου ' + r.firstName + ',',
+    'Ευχαριστούμε για το ενδιαφέρον! Λάβαμε το αίτημά σου για τις παρακάτω ημερομηνίες.',
+    'Ο υπεύθυνος του καταλύματος θα σε καλέσει στο τηλέφωνο που άφησες (' + r.phone + ') ή θα σου στείλει email, για να επιβεβαιώσει τη διαθεσιμότητα και να σε ενημερώσει για τις τιμές ανά ημέρα.',
+    'Σημείωση: το αίτημα δεν αποτελεί κράτηση. Η κράτηση ολοκληρώνεται μόνο αφού συμφωνήσετε με τον υπεύθυνο.'
+  ];
+  function para(t) { return '<p style="margin:0 0 10px;line-height:1.6">' + escapeHtml(t) + '</p>'; }
   var html = shellHtml_(
-    '<h2 style="margin:0 0 12px;font-size:20px">' + escapeHtml(title) + '</h2><p style="margin:0 0 10px">' + escapeHtml(hello) + '</p>' +
-    lines.map(function (l) { return '<p style="margin:0 0 10px;line-height:1.6">' + escapeHtml(l) + '</p>'; }).join('') +
-    tableHtml_(rows) +
-    afterTable.map(function (l) { return '<p style="margin:0 0 10px;line-height:1.6">' + escapeHtml(l) + '</p>'; }).join('') +
-    (type === 'confirmed' ? '<p style="margin:0 0 10px;line-height:1.6">' + contactLinesHtml_() + '</p>' : '') + noteBlockHtml,
-    'Αυτό το μήνυμα στάλθηκε αυτόματα από το ' + escapeHtml(SENDER_NAME) + '. Μπορείς να απαντήσεις απευθείας σε αυτό το email.' +
-    (showContact ? '<br>' + contactLinesHtml_() : ''));
-
-  var text = hello + '\n\n' + lines.join('\n\n') + '\n\n' + tableText_(rows) +
-    (afterTable.length ? '\n\n' + afterTable.join('\n') : '') + (type === 'confirmed' ? '\n' + contactLinesText_() : '') + noteBlockText +
-    '\n\n— Αυτό το μήνυμα στάλθηκε αυτόματα από το ' + SENDER_NAME + '. Μπορείς να απαντήσεις απευθείας σε αυτό το email.' +
-    (showContact && type !== 'confirmed' ? '\n' + contactLinesText_() : '');
-
+    '<h2 style="margin:0 0 12px;font-size:20px">' + escapeHtml(title) + '</h2>' +
+    para(lines[0]) + para(lines[1]) + tableHtml_(rows) + para(lines[2]) + para(lines[3]) +
+    '<p style="margin:14px 0 0;line-height:1.6">' + contactLinesHtml_() + '</p>',
+    'Αυτό το μήνυμα στάλθηκε αυτόματα από το ' + escapeHtml(SENDER_NAME) + '. Μπορείς να απαντήσεις απευθείας σε αυτό το email.');
+  var text = lines[0] + '\n\n' + lines[1] + '\n\n' + tableText_(rows) + '\n\n' + lines[2] + '\n\n' + lines[3] + '\n\n' + contactLinesText_() +
+    '\n\n— Αυτό το μήνυμα στάλθηκε αυτόματα από το ' + SENDER_NAME + '. Μπορείς να απαντήσεις απευθείας σε αυτό το email.';
   MailApp.sendEmail({ to: r.email, subject: title + ' – ' + SENDER_NAME, body: text, htmlBody: html, name: SENDER_NAME, replyTo: OWNER_EMAIL });
 }
 
 // ════════════════════════════════════════════════════════════════
-//  ΕΓΚΑΤΑΣΤΑΣΗ: τρέξε τη setup() ΜΙΑ φορά
+//  ΕΛΕΓΧΟΣ ΕΓΚΑΤΑΣΤΑΣΗΣ
 // ════════════════════════════════════════════════════════════════
 
-function onOpen() {
-  SpreadsheetApp.getUi().createMenu('Solution Apartments')
-    .addItem('Επανάληψη αποστολής ειδοποιήσεων', 'retryFailedNotifications')
-    .addItem('Λήξη εκπρόθεσμων αιτημάτων τώρα', 'expirePending')
-    .addToUi();
-}
-
 /**
- * Δημιουργεί/ετοιμάζει τα tabs, τη μορφοποίηση, τα dropdowns, το μυστικό των συνδέσμων και τα triggers.
- * Είναι ασφαλές να τρέξει ξανά: δεν σβήνει δεδομένα και δεν δημιουργεί διπλά triggers.
+ * Τρέξε τη ΜΙΑ φορά από τον editor (διάλεξε «sendTestEmail» και πάτα Εκτέλεση).
+ * Ζητά τις άδειες αποστολής email και στέλνει ένα δοκιμαστικό μήνυμα στο OWNER_EMAIL.
  */
-function setup() {
-  var ss = ss_();
-  ss.setSpreadsheetTimeZone(TIMEZONE);
-
-  // ── Tab «Κρατήσεις» ──
-  var sh = ss.getSheetByName(SHEET_BOOKINGS);
-  if (!sh) {
-    var first = ss.getSheets()[0];
-    if (first && first.getLastRow() === 0 && !ss.getSheetByName(SHEET_APTS)) { sh = first; sh.setName(SHEET_BOOKINGS); }
-    else sh = ss.insertSheet(SHEET_BOOKINGS);
-  }
-  var maxRows = Math.max(sh.getMaxRows(), 1000);
-  if (sh.getMaxRows() < maxRows) sh.insertRowsAfter(sh.getMaxRows(), maxRows - sh.getMaxRows());
-  if (sh.getMaxColumns() < NUM_COLS) sh.insertColumnsAfter(sh.getMaxColumns(), NUM_COLS - sh.getMaxColumns());
-  var header = sh.getRange(1, 1, 1, NUM_COLS);
-  header.setValues([BOOKING_HEADERS]).setFontWeight('bold').setBackground('#9c4a2b').setFontColor('#ffffff').setVerticalAlignment('middle').setWrap(true);
-  sh.setFrozenRows(1);
-  sh.setRowHeight(1, 44);
-
-  // Στήλες κειμένου: οι ημερομηνίες/τα id μένουν ως text, και τα «=...» δεν εκτελούνται ως τύποι.
-  [COL.id, COL.aptId, COL.aptName, COL.first, COL.last, COL.email, COL.phone, COL.start, COL.end, COL.message, COL.status, COL.note, COL.notified].forEach(function (c) {
-    sh.getRange(2, c, maxRows - 1, 1).setNumberFormat('@');
+function sendTestEmail() {
+  MailApp.sendEmail({
+    to: OWNER_EMAIL, name: SENDER_NAME,
+    subject: 'Δοκιμή: το email του ' + SENDER_NAME + ' δουλεύει',
+    body: 'Αν βλέπεις αυτό το μήνυμα, η αποστολή email λειτουργεί σωστά. Μπορείς να συνεχίσεις με το Deploy ως Web app.'
   });
-  sh.getRange(2, COL.requested, maxRows - 1, 1).setNumberFormat('dd/mm/yyyy hh:mm');
-
-  var widths = [150, 130, 110, 260, 110, 130, 210, 140, 60, 100, 100, 70, 300, 130, 260, 190];
-  widths.forEach(function (w, i) { sh.setColumnWidth(i + 1, w); });
-
-  var statusRange = sh.getRange(2, COL.status, maxRows - 1, 1);
-  statusRange.setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(STATUSES, true).setAllowInvalid(false).build());
-
-  var all = sh.getRange(2, 1, maxRows - 1, NUM_COLS);
-  var statusCol = 'N';   // COL.status = 14 = στήλη N
-  sh.setConditionalFormatRules([
-    SpreadsheetApp.newConditionalFormatRule().whenFormulaSatisfied('=$' + statusCol + '2="' + ST_PENDING + '"').setBackground('#fde8cc').setRanges([all]).build(),
-    SpreadsheetApp.newConditionalFormatRule().whenFormulaSatisfied('=$' + statusCol + '2="' + ST_CONFIRMED + '"').setBackground('#d7efe0').setRanges([all]).build(),
-    SpreadsheetApp.newConditionalFormatRule().whenFormulaSatisfied('=OR($' + statusCol + '2="' + ST_REJECTED + '",$' + statusCol + '2="' + ST_CANCELLED + '",$' + statusCol + '2="' + ST_EXPIRED + '")').setBackground('#e6e6e6').setFontColor('#777777').setRanges([all]).build()
-  ]);
-
-  // ── Tab «Διαμερίσματα» ──
-  var ap = ss.getSheetByName(SHEET_APTS);
-  if (!ap) ap = ss.insertSheet(SHEET_APTS);
-  ap.getRange(1, 1, 1, 3).setValues([['id', 'Όνομα', 'Ενεργό (ΝΑΙ/ΟΧΙ)']])
-    .setFontWeight('bold').setBackground('#9c4a2b').setFontColor('#ffffff');
-  ap.setFrozenRows(1);
-  if (ap.getLastRow() < 2) {
-    ap.getRange(2, 1, DEFAULT_APARTMENTS.length, 3).setValues(DEFAULT_APARTMENTS.map(function (a) { return [a.id, a.name, 'ΝΑΙ']; }));
-  }
-  ap.getRange(2, 1, 50, 2).setNumberFormat('@');
-  ap.getRange(2, 3, 50, 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(['ΝΑΙ', 'ΟΧΙ'], true).setAllowInvalid(false).build());
-  [100, 420, 150].forEach(function (w, i) { ap.setColumnWidth(i + 1, w); });
-
-  // ── Μυστικό για τους συνδέσμους Επιβεβαίωση/Απόρριψη ──
-  var props = PropertiesService.getScriptProperties();
-  if (!props.getProperty('TOKEN_SECRET')) props.setProperty('TOKEN_SECRET', Utilities.getUuid() + Utilities.getUuid());
-
-  // ── Triggers (χωρίς διπλοεγγραφές) ──
-  ScriptApp.getProjectTriggers().forEach(function (t) {
-    var fn = t.getHandlerFunction();
-    if (fn === 'onSheetEdit' || fn === 'expirePending') ScriptApp.deleteTrigger(t);
-  });
-  ScriptApp.newTrigger('onSheetEdit').forSpreadsheet(ss).onEdit().create();
-  ScriptApp.newTrigger('expirePending').timeBased().everyHours(1).create();
-
-  ss.toast('Η εγκατάσταση ολοκληρώθηκε. Τώρα κάνε Deploy ως Web app.', 'Solution Apartments', 15);
-  Logger.log('setup ολοκληρώθηκε.');
+  Logger.log('Στάλθηκε δοκιμαστικό email στο ' + OWNER_EMAIL);
 }
