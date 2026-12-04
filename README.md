@@ -30,7 +30,7 @@ python3 -m http.server 8000   # και άνοιξε http://localhost:8000
 node --test tests/*.test.js
 ```
 
-Καλύπτουν την αριθμητική ημερομηνιών (`addMonths` με clamp, ημιανοιχτά διαστήματα, ζώνη Europe/Athens), την επιλογή διαστημάτων, την ταύτιση του κοινού κώδικα μεταξύ `booking-logic.js` και `Code.gs` και ολόκληρη τη ροή του backend (emails, όρια, επανάληψη, σφάλματα) σε sandbox (`vm`) με mock των υπηρεσιών Google (`tests/helpers/gas-mock.js`).
+Καλύπτουν την αριθμητική ημερομηνιών (`addMonths` με clamp, ημιανοιχτά διαστήματα, ζώνη Europe/Athens), την επιλογή διαστημάτων, την ταύτιση του κοινού κώδικα μεταξύ `booking-logic.js` και `Code.gs` και ολόκληρη τη ροή του backend (email, όρια, επανάληψη, σφάλματα) σε sandbox (`vm`) με mock των υπηρεσιών Google (`tests/helpers/gas-mock.js`).
 
 ## Σχεδιαστικές αποφάσεις
 
@@ -39,6 +39,6 @@ node --test tests/*.test.js
 - **Κοινός κώδικας:** οι συναρτήσεις ανάμεσα στα σημάδια `ΚΟΙΝΟΣ ΚΩΔΙΚΑΣ` είναι αυτούσιες στο `js/booking-logic.js` και στο `apps-script/Code.gs`. Το `tests/sync.test.js` αποτυγχάνει αν αποκλίνουν.
 - **API:** `GET /exec` επιστρέφει `{"ok":true}` (έλεγχος λειτουργίας). Το `POST` στέλνει JSON ως `text/plain` χωρίς custom headers, ώστε να αποφεύγεται το CORS preflight που το Apps Script δεν υποστηρίζει. Ο server ελέγχει ξανά όλα τα πεδία, χωρίς να εμπιστεύεται τον client.
 - **Idempotent επανάληψη:** ο client στέλνει τυχαίο `requestId`. Αν η απάντηση χαθεί (π.χ. λόγω των redirects του Apps Script), ξαναδοκιμάζει μία φορά με το ίδιο `requestId`, και ο server (`CacheService`) δεν στέλνει δεύτερο email.
-- **Αποτυχία email προς τον υπεύθυνο = σφάλμα προς τον client**, ώστε το αίτημα να μη χάνεται σιωπηλά. Αποτυχία μόνο του email προς τον επισκέπτη δεν επηρεάζει το αίτημα.
-- **Αντι-κατάχρηση:** honeypot, ελάχιστος χρόνος συμπλήρωσης, ημερήσιο όριο ανά email/τηλέφωνο και συνολικό ημερήσιο όριο (Script Properties, κάτω από `LockService`), ώστε να μη γεμίζει το όριο emails της Google.
+- **Αποτυχία email προς τον υπεύθυνο = σφάλμα προς τον client**, ώστε το αίτημα να μη χάνεται σιωπηλά. Ο επισκέπτης δεν λαμβάνει email.
+- **Αντι-κατάχρηση:** honeypot, ελάχιστος χρόνος συμπλήρωσης, ημερήσιο όριο ανά email/τηλέφωνο, συνολικό ημερήσιο και μηνιαίο όριο (Script Properties, κάτω από `LockService`), ώστε να μη γεμίζει το όριο emails της Google.
 - **Ασφάλεια:** κανένα secret στο frontend· τα δεδομένα στο DOM μπαίνουν με `textContent`· στα HTML emails γίνεται escape και αφαιρούνται οι αλλαγές γραμμής από το θέμα (header injection).

@@ -3,10 +3,10 @@
  *  Solution Apartments – Backend (Google Apps Script)
  * ════════════════════════════════════════════════════════════════
  *  Δέχεται τα αιτήματα από το site και τα στέλνει ΩΣ EMAIL στο OWNER_EMAIL.
+ *  Ο επισκέπτης ΔΕΝ λαμβάνει email: ο υπεύθυνος τον καλεί ή του γράφει.
  *  Δεν υπάρχει Google Sheet και δεν μπλοκάρονται ποτέ ημερομηνίες:
  *   • στέλνει email σε σένα με όλα τα στοιχεία του αιτήματος
  *     (πατώντας «Απάντηση» απαντάς κατευθείαν στον επισκέπτη)
- *   • στέλνει στον επισκέπτη email «Λάβαμε το αίτημά σου»
  *
  *  Οδηγίες εγκατάστασης: βλ. ΟΔΗΓΙΕΣ.md στο repo.
  *  ΠΡΟΣΟΧΗ: μετά από ΚΑΘΕ αλλαγή του κώδικα πρέπει να κάνεις νέο version του deployment
@@ -17,22 +17,24 @@
 
 /** Εδώ φτάνουν τα αιτήματα και από εδώ φεύγουν τα emails. */
 var OWNER_EMAIL = 'solutionapartmentsgreece@gmail.com';
-/** Τηλέφωνο που εμφανίζεται στα emails προς τον επισκέπτη (κενό = δεν εμφανίζεται). */
-var OWNER_PHONE = '+30 693 181 7597';
 /** Η διεύθυνση του site. TODO: όταν αποκτήσεις domain, άλλαξέ τη (π.χ. 'https://www.solutionapartments.gr/'). */
 var SITE_URL = 'https://sofialoukisa.github.io/house/';
-/** Το όνομα που βλέπει ο επισκέπτης ως αποστολέα. */
+/** Το όνομα του αποστολέα στο email που λαμβάνεις. */
 var SENDER_NAME = 'Solution Apartments';
 
-/** Στέλνεται email «Λάβαμε το αίτημά σου» στον επισκέπτη; */
-var SEND_CONFIRMATION_TO_VISITOR = true;
 /** Μέγιστος αριθμός αιτημάτων ανά ημέρα για το ίδιο email ή το ίδιο τηλέφωνο (αντι-κατάχρηση). */
 var MAX_REQUESTS_PER_CONTACT_PER_DAY = 3;
 /**
- * Μέγιστος αριθμός αιτημάτων συνολικά ανά ημέρα. Η Google επιτρέπει περίπου 100 emails την ημέρα
- * για κανονικό Gmail και κάθε αίτημα στέλνει 2, οπότε το 45 προστατεύει από «γέμισμα» του ορίου.
+ * Μέγιστος αριθμός αιτημάτων συνολικά ανά ημέρα. Κάθε αίτημα στέλνει ΕΝΑ email (σε σένα) και η Google
+ * επιτρέπει περίπου 100 emails την ημέρα για κανονικό Gmail, οπότε το 60 αφήνει περιθώριο.
  */
-var MAX_REQUESTS_PER_DAY = 45;
+var MAX_REQUESTS_PER_DAY = 60;
+/**
+ * Μέγιστος αριθμός αιτημάτων συνολικά ανά ΜΗΝΑ (δικό σου «ταβάνι»). Όταν συμπληρωθεί, τα νέα αιτήματα
+ * απορρίπτονται με μήνυμα να καλέσουν τηλεφωνικά. Το Google Apps Script δεν έχει καμία χρέωση, οπότε το όριο
+ * υπάρχει μόνο για να μη γεμίσει το email σου από κατάχρηση. Βάλε μεγάλο νούμερο αν δεν θέλεις περιορισμό.
+ */
+var MAX_REQUESTS_PER_MONTH = 300;
 
 /** Κανόνες κράτησης: ΙΔΙΟΙ με το js/config.js του site. */
 var MIN_DAYS = 1;
@@ -275,26 +277,30 @@ function sha_(text) {
 }
 
 /**
- * Αυξάνει έναν ημερήσιο μετρητή και επιστρέφει false αν ξεπεράστηκε το όριο.
- * Οι μετρητές αποθηκεύονται στα Script Properties, με την ημερομηνία στο κλειδί, και οι παλιοί σβήνονται.
+ * Ελέγχει και αυξάνει τους μετρητές αιτημάτων. Ημερήσιοι μετρητές (κλειδί c:<ημέρα>:…) και ο μηνιαίος (m:<έτος-μήνας>)
+ * αποθηκεύονται στα Script Properties και οι παλιοί σβήνονται. Επιστρέφει false (και δεν αλλάζει τίποτα)
+ * αν κάποιο όριο έχει συμπληρωθεί.
  */
-function bumpCounters_(keys, limits, day) {
+function bumpCounters_(dailyKeys, dailyLimits, day, monthKey, monthLimit) {
   var props = PropertiesService.getScriptProperties();
   var all = props.getProperties();
-  Object.keys(all).forEach(function (k) { if (k.indexOf('c:') === 0 && k.indexOf('c:' + day + ':') !== 0) props.deleteProperty(k); });
-  for (var i = 0; i < keys.length; i++) {
-    var n = parseInt(all['c:' + day + ':' + keys[i]] || '0', 10);
-    if (n >= limits[i]) return false;
-  }
-  keys.forEach(function (k) {
-    var n = parseInt(all['c:' + day + ':' + k] || '0', 10);
-    props.setProperty('c:' + day + ':' + k, String(n + 1));
+  Object.keys(all).forEach(function (k) {
+    if ((k.indexOf('c:') === 0 && k.indexOf('c:' + day + ':') !== 0) || (k.indexOf('m:') === 0 && k !== 'm:' + monthKey)) props.deleteProperty(k);
   });
+  var mk = 'm:' + monthKey;
+  if (parseInt(all[mk] || '0', 10) >= monthLimit) return false;
+  for (var i = 0; i < dailyKeys.length; i++) {
+    if (parseInt(all['c:' + day + ':' + dailyKeys[i]] || '0', 10) >= dailyLimits[i]) return false;
+  }
+  dailyKeys.forEach(function (k) {
+    props.setProperty('c:' + day + ':' + k, String(parseInt(all['c:' + day + ':' + k] || '0', 10) + 1));
+  });
+  props.setProperty(mk, String(parseInt(all[mk] || '0', 10) + 1));
   return true;
 }
 
 /**
- * Παραλαβή αιτήματος: έλεγχος, όρια αντι-κατάχρησης, email σε σένα (και στον επισκέπτη).
+ * Παραλαβή αιτήματος: έλεγχος, όρια αντι-κατάχρησης και email σε σένα.
  * Επιστρέφει {ok:true,id} ή {ok:false,code,message}.
  * Αν το email προς εσένα αποτύχει, επιστρέφεται ΣΦΑΛΜΑ (αλλιώς το αίτημα θα χανόταν χωρίς να το μάθει κανείς).
  */
@@ -317,9 +323,9 @@ function submitRequest(raw) {
     }
     var okLimits = bumpCounters_(
       ['all', 'e:' + sha_(req.email.toLowerCase()), 'p:' + sha_(req.phoneDigits)],
-      [MAX_REQUESTS_PER_DAY, MAX_REQUESTS_PER_CONTACT_PER_DAY, MAX_REQUESTS_PER_CONTACT_PER_DAY], today);
+      [MAX_REQUESTS_PER_DAY, MAX_REQUESTS_PER_CONTACT_PER_DAY, MAX_REQUESTS_PER_CONTACT_PER_DAY], today, today.slice(0, 7), MAX_REQUESTS_PER_MONTH);
     if (!okLimits) {
-      return { ok: false, code: 'RATE_LIMIT', message: 'Έχουν σταλεί πολλά αιτήματα σήμερα. Δοκίμασε αύριο ή επικοινώνησε μαζί μας τηλεφωνικά.' };
+      return { ok: false, code: 'RATE_LIMIT', message: 'Έχουν σταλεί πολλά αιτήματα. Παρακαλούμε επικοινώνησε μαζί μας τηλεφωνικά ή με email.' };
     }
     id = newRequestId_();
     if (req.clientRequestId) cache.put('req:' + req.clientRequestId, id, 21600);
@@ -337,9 +343,6 @@ function submitRequest(raw) {
     Logger.log('Αποτυχία email προς τον owner (' + id + '): ' + err);
     if (req.clientRequestId) cache.remove('req:' + req.clientRequestId);   // να επιτραπεί νέα προσπάθεια
     return { ok: false, code: 'ERROR', message: 'Το αίτημα δεν μπόρεσε να σταλεί. Δοκίμασε ξανά ή επικοινώνησε μαζί μας.' };
-  }
-  if (SEND_CONFIRMATION_TO_VISITOR) {
-    try { sendVisitorEmail_(r); } catch (err2) { Logger.log('Αποτυχία email προς τον επισκέπτη (' + id + '): ' + err2); }
   }
   return { ok: true, id: id };
 }
@@ -376,17 +379,6 @@ function shellHtml_(innerHtml, footerHtml) {
     '<p style="max-width:560px;margin:14px auto 0;font-size:12px;color:#7a838a;text-align:center;line-height:1.5">' + footerHtml + '</p></div>';
 }
 
-function contactLinesText_() {
-  var t = 'Email: ' + OWNER_EMAIL;
-  if (OWNER_PHONE) t += '\nΤηλέφωνο: ' + OWNER_PHONE;
-  return t;
-}
-function contactLinesHtml_() {
-  var h = 'Email: <a href="mailto:' + escapeHtml(OWNER_EMAIL) + '" style="color:#9c4a2b">' + escapeHtml(OWNER_EMAIL) + '</a>';
-  if (OWNER_PHONE) h += '<br>Τηλέφωνο: ' + escapeHtml(OWNER_PHONE);
-  return h;
-}
-
 /** Email προς εσένα: όλα τα στοιχεία του αιτήματος. Το replyTo είναι το email του επισκέπτη. */
 function sendOwnerEmail_(r) {
   var rows = summaryRows_(r);
@@ -409,27 +401,6 @@ function sendOwnerEmail_(r) {
     (r.message ? '\n\nΜήνυμα:\n' + r.message : '') + '\n\nΑν απαντήσεις σε αυτό το email, η απάντηση πηγαίνει στον επισκέπτη.';
 
   MailApp.sendEmail({ to: OWNER_EMAIL, subject: subject, body: text, htmlBody: html, name: SENDER_NAME, replyTo: r.email });
-}
-
-/** Email προς τον επισκέπτη «Λάβαμε το αίτημά σου». Χωρίς υποσχέσεις κράτησης. */
-function sendVisitorEmail_(r) {
-  var rows = summaryRows_(r);
-  var title = 'Λάβαμε το αίτημά σου';
-  var lines = [
-    'Γεια σου ' + r.firstName + ',',
-    'Ευχαριστούμε για το ενδιαφέρον! Λάβαμε το αίτημά σου για τις παρακάτω ημερομηνίες.',
-    'Ο υπεύθυνος του καταλύματος θα σε καλέσει στο τηλέφωνο που άφησες (' + r.phone + ') ή θα σου στείλει email, για να επιβεβαιώσει τη διαθεσιμότητα και να σε ενημερώσει για τις τιμές ανά ημέρα.',
-    'Σημείωση: το αίτημα δεν αποτελεί κράτηση. Η κράτηση ολοκληρώνεται μόνο αφού συμφωνήσετε με τον υπεύθυνο.'
-  ];
-  function para(t) { return '<p style="margin:0 0 10px;line-height:1.6">' + escapeHtml(t) + '</p>'; }
-  var html = shellHtml_(
-    '<h2 style="margin:0 0 12px;font-size:20px">' + escapeHtml(title) + '</h2>' +
-    para(lines[0]) + para(lines[1]) + tableHtml_(rows) + para(lines[2]) + para(lines[3]) +
-    '<p style="margin:14px 0 0;line-height:1.6">' + contactLinesHtml_() + '</p>',
-    'Αυτό το μήνυμα στάλθηκε αυτόματα από το ' + escapeHtml(SENDER_NAME) + '. Μπορείς να απαντήσεις απευθείας σε αυτό το email.');
-  var text = lines[0] + '\n\n' + lines[1] + '\n\n' + tableText_(rows) + '\n\n' + lines[2] + '\n\n' + lines[3] + '\n\n' + contactLinesText_() +
-    '\n\n— Αυτό το μήνυμα στάλθηκε αυτόματα από το ' + SENDER_NAME + '. Μπορείς να απαντήσεις απευθείας σε αυτό το email.';
-  MailApp.sendEmail({ to: r.email, subject: title + ' – ' + SENDER_NAME, body: text, htmlBody: html, name: SENDER_NAME, replyTo: OWNER_EMAIL });
 }
 
 // ════════════════════════════════════════════════════════════════

@@ -22,14 +22,14 @@ test('doGet: απλός έλεγχος λειτουργίας, χωρίς δεδ
   assert.deepEqual(res, { ok: true, service: 'Solution Apartments' });
 });
 
-test('επιτυχής υποβολή: ένα email στον υπεύθυνο και ένα στον επισκέπτη', () => {
+test('επιτυχής υποβολή: ΕΝΑ email, μόνο στον υπεύθυνο. Ο επισκέπτης δεν λαμβάνει email', () => {
   const env = loadCodeGs();
   const r = req(env);
   const res = post(env, r);
   assert.equal(res.ok, true);
   assert.match(res.id, /^PA-\d{8}-[A-Z0-9]{4}$/);
-  assert.equal(env.outbox.length, 2);
-  const [owner, visitor] = env.outbox;
+  assert.equal(env.outbox.length, 1);
+  const owner = env.outbox[0];
   assert.equal(owner.to, 'solutionapartmentsgreece@gmail.com');
   assert.equal(owner.replyTo, 'maria@example.com');                       // «Απάντηση» πάει στον επισκέπτη
   assert.equal(owner.name, 'Solution Apartments');
@@ -38,11 +38,8 @@ test('επιτυχής υποβολή: ένα email στον υπεύθυνο κ
     assert.ok(owner.htmlBody.includes(must) && owner.body.includes(must), 'λείπει από το email: ' + must);
   }
   assert.match(owner.htmlBody, /Να τον καλέσεις:<\/b> \+30 691 234 5678/); assert.match(owner.body, /ΝΑ ΤΟΝ ΚΑΛΕΣΕΙΣ: \+30 691 234 5678/);
-  assert.equal(visitor.to, 'maria@example.com'); assert.equal(visitor.replyTo, 'solutionapartmentsgreece@gmail.com');
-  assert.match(visitor.subject, /^Λάβαμε το αίτημά σου/);
-  assert.match(visitor.body, /θα σε καλέσει.*\+30 691 234 5678.*τιμές ανά ημέρα/s);
-  assert.match(visitor.body, /δεν αποτελεί κράτηση/);
-  for (const m of env.outbox) assert.ok(!/€|Τιμή|κρατήθηκαν|κρατημένες/.test(m.body + m.htmlBody), 'τιμή/υπόσχεση κράτησης σε email');
+  assert.ok(!env.outbox.some(m => m.to === 'maria@example.com'), 'στάλθηκε email στον επισκέπτη');
+  assert.ok(!/€|Τιμή|κρατήθηκαν|κρατημένες/.test(owner.body + owner.htmlBody), 'τιμή/υπόσχεση κράτησης στο email');
   assert.equal(env.lockHeld, false);
 });
 
@@ -50,7 +47,7 @@ test('δεν μπλοκάρονται ποτέ ημερομηνίες: οι ίδ
   const env = loadCodeGs();
   assert.equal(post(env, req(env)).ok, true);
   assert.equal(post(env, req(env, { email: 'other@example.com', phone: '+30 698 111 2222', firstName: 'Νίκος' })).ok, true);
-  assert.equal(env.outbox.filter(m => m.to === 'solutionapartmentsgreece@gmail.com').length, 2);
+  assert.equal(env.outbox.length, 2);
 });
 
 test('validation στον server', () => {
@@ -85,9 +82,28 @@ test('όριο αιτημάτων ανά email και ανά τηλέφωνο', 
 test('συνολικό ημερήσιο όριο προστατεύει το όριο emails της Google', () => {
   const env = loadCodeGs();
   let ok = 0;
-  for (let i = 0; i < 60; i++) if (post(env, req(env, { email: `u${i}@example.com`, phone: `+30 69${String(i).padStart(8, '0')}` })).ok) ok++;
-  assert.equal(ok, 45);
-  assert.ok(env.outbox.length <= 90);
+  for (let i = 0; i < 80; i++) if (post(env, req(env, { email: `u${i}@example.com`, phone: `+30 69${String(i).padStart(8, '0')}` })).ok) ok++;
+  assert.equal(ok, 60);
+  assert.equal(env.outbox.length, 60);                                      // ένα email ανά αίτημα
+});
+
+test('μηνιαίο όριο: μετά το όριο τα αιτήματα απορρίπτονται με RATE_LIMIT και δεν στέλνεται email', () => {
+  const env = loadCodeGs();
+  const month = env.ctx.todayAthens().slice(0, 7);
+  env.props['m:' + month] = '299';
+  assert.equal(post(env, req(env)).ok, true);                                 // το 300ό περνά
+  assert.equal(env.outbox.length, 1);
+  const r = post(env, req(env, { email: 'x@example.com', phone: '+30 698 111 2222' }));
+  assert.equal(r.ok, false); assert.equal(r.code, 'RATE_LIMIT');
+  assert.equal(env.outbox.length, 1);
+  assert.equal(env.props['m:' + month], '300');
+});
+
+test('ο μηνιαίος μετρητής ξεκινά από την αρχή τον επόμενο μήνα', () => {
+  const env = loadCodeGs();
+  env.props['m:2020-01'] = '300';
+  assert.equal(post(env, req(env)).ok, true);
+  assert.ok(!('m:2020-01' in env.props));
 });
 
 test('ο μετρητής ξεκινά από την αρχή την επόμενη ημέρα και οι παλιοί μετρητές σβήνονται', () => {
@@ -102,8 +118,9 @@ test('idempotency: ίδιο requestId δεν ξαναστέλνει email (ασ�
   const body = req(env, { requestId: 'abcdef123456' });
   const a = post(env, body); const b = post(env, body);
   assert.equal(a.ok, true); assert.equal(b.ok, true); assert.equal(a.id, b.id);
-  assert.equal(env.outbox.length, 2);                                       // όχι 4
+  assert.equal(env.outbox.length, 1);                                       // όχι 2
   assert.equal(post(env, req(env, { requestId: 'zzzzzzzz9999' })).ok, true);   // άλλο requestId = νέο αίτημα
+  assert.equal(env.outbox.length, 2);
 });
 
 test('αποτυχία email προς τον υπεύθυνο → σφάλμα (το αίτημα δεν χάνεται σιωπηλά) και δυνατότητα επανάληψης', () => {
@@ -112,20 +129,11 @@ test('αποτυχία email προς τον υπεύθυνο → σφάλμα (
   const body = req(env, { requestId: 'retryid12345' });
   const r = post(env, body);
   assert.equal(r.ok, false); assert.equal(r.code, 'ERROR');
-  assert.equal(env.outbox.length, 0);                                        // ούτε στον επισκέπτη, αφού δεν ενημερώθηκε ο υπεύθυνος
+  assert.equal(env.outbox.length, 0);
   assert.ok(env.logs.some(l => /Αποτυχία email προς τον owner/.test(l)));
   env.failMailTo = null;
   const again = post(env, body);                                             // ίδιο requestId: επιτρέπεται νέα προσπάθεια
-  assert.equal(again.ok, true); assert.equal(env.outbox.length, 2);
-});
-
-test('αποτυχία email προς τον επισκέπτη δεν χαλά το αίτημα', () => {
-  const env = loadCodeGs();
-  env.failMailTo = 'maria@example.com';
-  const r = post(env, req(env));
-  assert.equal(r.ok, true);
-  assert.equal(env.outbox.length, 1); assert.equal(env.outbox[0].to, 'solutionapartmentsgreece@gmail.com');
-  assert.ok(env.logs.some(l => /Αποτυχία email προς τον επισκέπτη/.test(l)));
+  assert.equal(again.ok, true); assert.equal(env.outbox.length, 1);
 });
 
 test('ασφάλεια: HTML escape και header injection στα emails', () => {
@@ -140,7 +148,7 @@ test('ασφάλεια: HTML escape και header injection στα emails', () =
 
 test('δεν υπάρχει πλέον κώδικας για Sheet, τιμές ή μπλοκάρισμα', () => {
   const code = require('node:fs').readFileSync(require('node:path').join(__dirname, '../apps-script/Code.gs'), 'utf8');
-  for (const gone of ['SpreadsheetApp', 'getSheet', 'pricePerMonth', 'TOKEN_SECRET', 'setup(', 'expirePending', 'availability']) {
+  for (const gone of ['SpreadsheetApp', 'getSheet', 'pricePerMonth', 'TOKEN_SECRET', 'setup(', 'expirePending', 'availability', 'sendVisitorEmail_', 'SEND_CONFIRMATION_TO_VISITOR', 'OWNER_PHONE']) {
     assert.ok(!code.includes(gone), 'παλιός κώδικας: ' + gone);
   }
 });
