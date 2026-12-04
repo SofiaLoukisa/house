@@ -16,7 +16,7 @@ window.SITE_CONFIG = {
    *   'https://script.google.com/macros/s/AKfycb.../exec'
    * Όσο είναι κενό, το site τρέχει σε ΔΟΚΙΜΑΣΤΙΚΗ ΛΕΙΤΟΥΡΓΙΑ: η φόρμα δείχνει
    * «στάλθηκε», αλλά ΔΕΝ στέλνεται κανένα email. */
-  APPS_SCRIPT_URL: '',
+  APPS_SCRIPT_URL: 'https://script.google.com/macros/s/AKfycbzQHjgg8FxEkFE2QmCR0y7XNEH0xl5BU6F91ScXAJzZiC6tM6F0kpzFvx3s9nw95hOc_g/exec',
 
   /* ── 2. Βασικά στοιχεία ───────────────────────────────────────── */
   siteName: 'Solution Apartments',
