@@ -435,3 +435,6 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); outline
 .quick-btns { display: flex; flex-wrap: wrap; gap: .4rem; }
 .quick-btns .pill { font-size: .85rem; padding: .35rem .8rem; }
 .clear-sel { margin-top: .6rem; font-size: .9rem; }
+
+.submit-hint { font-size: .88rem; color: var(--ink-soft); margin: 0 0 .75rem; }
+.submit-hint:empty { display: none; }

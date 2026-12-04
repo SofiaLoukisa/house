@@ -550,7 +550,7 @@
     renderSummary(n);
     renderQuick();
     $('#clear-sel').hidden = !bk.start;
-    $('#submit-btn').disabled = !(bk.start && bk.end && apt && apt.active) || bk.submitting;
+    updateSubmitState();
   }
 
   var QUICK = [
@@ -615,8 +615,42 @@
     if (field) field.classList.toggle('invalid', !!msg);
   }
   function clearFieldErrors() { $$('[data-err]', form).forEach(function (p) { setFieldError(p.getAttribute('data-err'), ''); }); }
-  form.addEventListener('input', function (e) { if (e.target.name) setFieldError(e.target.name, ''); });
-  form.addEventListener('change', function (e) { if (e.target.name === 'consent') setFieldError('consent', ''); });
+  form.addEventListener('input', function (e) { if (e.target.name) setFieldError(e.target.name, ''); updateSubmitState(); });
+  form.addEventListener('change', function (e) { if (e.target.name === 'consent') setFieldError('consent', ''); updateSubmitState(); });
+  // Όταν ο χρήστης φεύγει από ένα πεδίο, δείχνουμε αμέσως αν λείπει ή είναι λάθος.
+  form.addEventListener('focusout', function (e) {
+    var n = e.target.name, v = readForm();
+    var msg = '';
+    if (n === 'firstName' && !v.firstName) msg = 'Συμπλήρωσε το όνομά σου.';
+    else if (n === 'lastName' && !v.lastName) msg = 'Συμπλήρωσε το επώνυμό σου.';
+    else if (n === 'email' && !EMAIL_RE.test(v.email)) msg = v.email ? 'Το email δεν φαίνεται σωστό.' : 'Συμπλήρωσε το email σου.';
+    else if (n === 'phone' && !phoneOk(v.phone)) msg = v.phone ? 'Το τηλέφωνο δεν φαίνεται σωστό (π.χ. +30 69X XXX XXXX).' : 'Συμπλήρωσε ένα τηλέφωνο επικοινωνίας.';
+    else if (n === 'guests' && v.guests !== '' && !(/^\d+$/.test(v.guests) && +v.guests >= 1 && +v.guests <= 20)) msg = 'Δώσε αριθμό από 1 έως 20.';
+    else if (!['firstName', 'lastName', 'email', 'phone', 'guests'].includes(n)) return;
+    setFieldError(n, msg);
+  });
+
+  /** Τι λείπει ακόμα για να μπορεί να σταλεί το αίτημα (ονόματα όπως φαίνονται στη φόρμα). */
+  function missingList() {
+    var v = readForm(), apt = curApt(), miss = [];
+    if (!bk.start) miss.push('ημερομηνία έναρξης');
+    else if (!bk.end) miss.push('ημερομηνία λήξης');
+    if (!apt || !apt.active) miss.push('διαθέσιμο διαμέρισμα');
+    if (!v.firstName) miss.push('Όνομα');
+    if (!v.lastName) miss.push('Επώνυμο');
+    if (!EMAIL_RE.test(v.email)) miss.push('Email');
+    if (!phoneOk(v.phone)) miss.push('Τηλέφωνο');
+    if (v.guests !== '' && !(/^\d+$/.test(v.guests) && +v.guests >= 1 && +v.guests <= 20)) miss.push('σωστός αριθμός ατόμων');
+    if (!v.consent) miss.push('συναίνεση (τικάρισμα του κουτιού)');
+    return miss;
+  }
+
+  /** Το κουμπί αποστολής ανοίγει ΜΟΝΟ όταν είναι όλα τα υποχρεωτικά πεδία συμπληρωμένα και τσεκαρισμένη η συναίνεση. */
+  function updateSubmitState() {
+    var miss = missingList();
+    $('#submit-btn').disabled = miss.length > 0 || bk.submitting;
+    $('#submit-hint').textContent = miss.length ? 'Για να στείλεις το αίτημα, συμπλήρωσε: ' + miss.join(', ') + '.' : '';
+  }
 
   function validate() {
     var v = readForm(), errs = [];
@@ -658,7 +692,7 @@
     bk.submitting = on;
     var b = $('#submit-btn');
     b.classList.toggle('is-loading', on);
-    b.disabled = on || !(bk.start && bk.end);
+    b.disabled = on || missingList().length > 0;
     $('.btn-label', b).textContent = on ? 'Αποστολή…' : 'Στείλε το αίτημα';
   }
 
