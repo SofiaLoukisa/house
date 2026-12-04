@@ -29,7 +29,7 @@ test('επιτυχής υποβολή: γραμμή στο Sheet χωρίς τι
   assert.equal(row[13], 'Σε αναμονή');
   assert.equal(env.outbox.length, 2);
   const [owner, visitor] = env.outbox;
-  assert.equal(owner.to, 'motosolutionsbusiness@gmail.com');
+  assert.equal(owner.to, 'solutionapartmentsgreece@gmail.com');
   assert.equal(owner.replyTo, 'maria@example.com');
   assert.match(owner.subject, /^Νέο αίτημα: .* · \d\d\/\d\d\/\d{4} → \d\d\/\d\d\/\d{4} · Μαρία Παπαδοπούλου$/);
   assert.match(owner.htmlBody, /action=confirm&amp;id=PA-/); assert.match(owner.htmlBody, /action=reject&amp;id=PA-/);
@@ -38,7 +38,7 @@ test('επιτυχής υποβολή: γραμμή στο Sheet χωρίς τι
   assert.match(owner.htmlBody, /Να τον καλέσεις:<\/b> \+30 691 234 5678/); assert.match(owner.body, /ΝΑ ΤΟΝ ΚΑΛΕΣΕΙΣ: \+30 691 234 5678/);
   assert.match(env.outbox[1].body, /θα σε καλέσει σύντομα στο τηλέφωνο που άφησες \(\+30 691 234 5678\).*τιμές ανά ημέρα/);
   for (const m of env.outbox) assert.ok(!/€|Τιμή/.test(m.body + m.htmlBody), 'τιμή σε email');
-  assert.equal(visitor.to, 'maria@example.com'); assert.equal(visitor.replyTo, 'motosolutionsbusiness@gmail.com');
+  assert.equal(visitor.to, 'maria@example.com'); assert.equal(visitor.replyTo, 'solutionapartmentsgreece@gmail.com');
   assert.match(visitor.subject, /^Λάβαμε το αίτημά σου/);
   assert.equal(env.lockHeld, false);
 });

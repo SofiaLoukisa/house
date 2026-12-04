@@ -33,7 +33,7 @@ window.SITE_CONFIG = {
 
   /* ── 4. Στοιχεία επικοινωνίας ─────────────────────────────────── */
   contact: {
-    email: 'motosolutionsbusiness@gmail.com',
+    email: 'solutionapartmentsgreece@gmail.com',
     phone: '+30 693 181 7597',   // κρύβεται αν το αφήσεις κενό
     hours: '',     // TODO: ώρες που απαντάς στο τηλέφωνο, π.χ. 'Δευτέρα–Σάββατο, 09:00–21:00' – κρύβεται όσο είναι κενό
     whatsapp: ''   // TODO: αριθμός για WhatsApp με κωδικό χώρας, π.χ. '3069XXXXXXXX' (μόνο ψηφία)

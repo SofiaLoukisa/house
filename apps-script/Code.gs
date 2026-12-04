@@ -17,7 +17,7 @@
 // ──────────────── ΡΥΘΜΙΣΕΙΣ (αλλάζεις μόνο αυτά) ────────────────
 
 /** Εδώ φτάνουν τα αιτήματα και από εδώ φεύγουν τα emails. */
-var OWNER_EMAIL = 'motosolutionsbusiness@gmail.com';
+var OWNER_EMAIL = 'solutionapartmentsgreece@gmail.com';
 /** Τηλέφωνο που εμφανίζεται στα emails προς τον επισκέπτη (κενό = δεν εμφανίζεται). */
 var OWNER_PHONE = '+30 693 181 7597';
 /** Η διεύθυνση του site. TODO: όταν αποκτήσεις domain, άλλαξέ τη (π.χ. 'https://www.solutionapartments.gr/'). */
