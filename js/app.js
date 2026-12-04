@@ -368,8 +368,11 @@
   function selMinEnd() { return bk.start ? L.addDays(bk.start, RULES.minDays) : null; }
 
   function monthIndex(y, m) { return y * 12 + (m - 1); }
+  /** Από τον τρέχοντα μήνα έως τον τελευταίο έγκυρο μήνα έναρξης· όταν υπάρχει έναρξη, έως τον μήνα της πιο μακρινής λήξης. */
   function viewBounds() {
-    var t = L.parseISO(state.today), w = L.parseISO(L.startWindow(state.today, RULES).latest);
+    var t = L.parseISO(state.today), last = L.startWindow(state.today, RULES).latest;
+    if (bk.start) { var me = selMaxEnd(); if (me > last) last = me; }
+    var w = L.parseISO(last);
     return { min: monthIndex(t.y, t.m), max: monthIndex(w.y, w.m) };
   }
 
@@ -558,7 +561,9 @@
     { label: '2 εβδομάδες', end: function (s) { return L.addDays(s, 14); } },
     { label: '1 μήνας', end: function (s) { return L.addMonths(s, 1); } },
     { label: '3 μήνες', end: function (s) { return L.addMonths(s, 3); } },
-    { label: '6 μήνες', end: function (s) { return L.addMonths(s, 6); } }
+    { label: '6 μήνες', end: function (s) { return L.addMonths(s, 6); } },
+    { label: '1 έτος', end: function (s) { return L.addMonths(s, 12); } },
+    { label: '2 χρόνια', end: function (s) { return L.addMonths(s, 24); } }
   ];
   /** Κουμπιά γρήγορης διάρκειας: εμφανίζονται όταν υπάρχει έναρξη· όσα δεν χωράνε είναι ανενεργά. */
   function renderQuick() {

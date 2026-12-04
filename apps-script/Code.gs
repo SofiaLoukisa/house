@@ -36,7 +36,7 @@ var SEND_CONFIRMATION_TO_VISITOR = true;
 
 /** Κανόνες κράτησης: ΙΔΙΟΙ με το js/config.js του site. */
 var MIN_DAYS = 1;
-var MAX_DAYS = 365;
+var MAX_DAYS = 731;   // 2 χρόνια (731 ημέρες καλύπτουν κάθε διάστημα 24 μηνών, ακόμα και με δίσεκτο έτος)
 var EARLIEST_START_DAYS_FROM_TODAY = 1;
 var LATEST_START_MONTHS_AHEAD = 12;
 /** Ελάχιστος χρόνος συμπλήρωσης φόρμας (ms) – αντι-spam. */

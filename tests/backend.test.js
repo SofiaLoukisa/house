@@ -69,7 +69,7 @@ test('validation στον server', () => {
   const bad = (over, code = 'INVALID') => { const r = post(env, req(env, over)); assert.equal(r.ok, false, JSON.stringify(over)); assert.equal(r.code, code, JSON.stringify(over)); };
   bad({ website: 'http://spam' }, 'SPAM'); bad({ elapsedMs: 500 }, 'SPAM'); bad({ elapsedMs: undefined }, 'SPAM');
   bad({ consent: false }); bad({ end: undefined }); bad({ end: '2027-02-30' }); bad({ end: 'xx' }); bad({ end: r0.start }); bad({ end: env.ctx.addDays(r0.start, -3) });
-  bad({ end: env.ctx.addDays(r0.start, 366) }); bad({ days: undefined, end: 90 });
+  bad({ end: env.ctx.addDays(r0.start, 732) }); bad({ days: undefined, end: 90 });
   bad({ start: t, end: env.ctx.addDays(t, 5) }); bad({ start: env.ctx.addDays(t, -5), end: env.ctx.addDays(t, 20) });
   bad({ start: '2027-02-30', end: '2027-03-30' }); bad({ start: env.ctx.addMonths(t, 13), end: env.ctx.addMonths(t, 14) });
   bad({ apartmentId: 'nope' }); bad({ apartmentId: 'acharnon' });          // ανύπαρκτο / ανενεργό
@@ -77,7 +77,8 @@ test('validation στον server', () => {
   bad({ guests: 0 }); bad({ guests: 99 }); bad({ message: 'x'.repeat(1001) });
   assert.equal(env.bookings.data.length, 1);                                  // μόνο η κεφαλίδα
   assert.equal(post(env, req(env, { guests: null, message: '' })).ok, true);
-  assert.equal(post(env, req(env, { start: env.ctx.addDays(t, 300), days: 1, email: 'one@example.com', phone: '+30 697 000 0000' })).ok, true);   // 1 ημέρα είναι επιτρεπτή
+  assert.equal(post(env, req(env, { start: env.ctx.addDays(t, 300), days: 731, email: 'two@example.com', phone: '+30 696 000 0000' })).ok, true);   // 2 χρόνια είναι επιτρεπτά
+  assert.equal(post(env, req(env, { start: env.ctx.addDays(t, 200), days: 1, email: 'one@example.com', phone: '+30 697 000 0000' })).ok, true);   // 1 ημέρα είναι επιτρεπτή
 });
 
 test('formula injection και HTML στα emails', () => {
