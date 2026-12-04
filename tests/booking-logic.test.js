@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const L = require('../js/booking-logic.js');
 
-const RULES = { minDays: 1, maxDays: 365, earliestStartDaysFromToday: 1, latestStartMonthsAhead: 12 };
+const RULES = { minDays: 1, maxDays: 365, earliestStartDaysFromToday: 1, latestStartMonthsAhead: 24 };
 const RULES30 = Object.assign({}, RULES, { minDays: 30 });   // παράδειγμα με ελάχιστη διάρκεια 30 ημερών
 
 test('addMonths: ίδια ημέρα του μήνα', () => {
@@ -77,8 +77,8 @@ test('isValidStart: οποιαδήποτε ελεύθερη ημέρα, ή με 
   assert.equal(L.isValidStart(B, 'a', '2027-01-05', today, RULES30), true);
   assert.equal(L.isValidStart(B, 'a', '2027-01-01', today, RULES), false);   // σήμερα: πριν το earliest (+1)
   assert.equal(L.isValidStart(B, 'a', '2027-01-02', today, RULES), true);
-  assert.equal(L.isValidStart(B, 'a', '2028-01-01', today, RULES), true);    // όριο latestStart (12 μήνες)
-  assert.equal(L.isValidStart(B, 'a', '2028-01-02', today, RULES), false);
+  assert.equal(L.isValidStart(B, 'a', '2029-01-01', today, RULES), true);    // όριο latestStart (24 μήνες)
+  assert.equal(L.isValidStart(B, 'a', '2029-01-02', today, RULES), false);
 });
 
 test('dayStatus', () => {
@@ -89,7 +89,7 @@ test('dayStatus', () => {
   assert.equal(L.dayStatus(B, 'a', '2027-01-20', today, RULES), 'free');
   assert.equal(L.dayStatus(B, 'a', '2027-01-20', today, RULES30), 'short');
   assert.equal(L.dayStatus(B, 'a', '2027-03-01', today, RULES), 'booked');
-  assert.equal(L.dayStatus(B, 'a', '2028-03-01', today, RULES), 'closed');
+  assert.equal(L.dayStatus(B, 'a', '2029-03-01', today, RULES), 'closed');
 });
 
 test('firstAvailableStart: «διαθέσιμο από»', () => {

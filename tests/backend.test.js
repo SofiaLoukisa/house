@@ -71,7 +71,7 @@ test('validation στον server', () => {
   bad({ consent: false }); bad({ end: undefined }); bad({ end: '2027-02-30' }); bad({ end: 'xx' }); bad({ end: r0.start }); bad({ end: env.ctx.addDays(r0.start, -3) });
   bad({ end: env.ctx.addDays(r0.start, 732) }); bad({ days: undefined, end: 90 });
   bad({ start: t, end: env.ctx.addDays(t, 5) }); bad({ start: env.ctx.addDays(t, -5), end: env.ctx.addDays(t, 20) });
-  bad({ start: '2027-02-30', end: '2027-03-30' }); bad({ start: env.ctx.addMonths(t, 13), end: env.ctx.addMonths(t, 14) });
+  bad({ start: '2027-02-30', end: '2027-03-30' }); bad({ start: env.ctx.addMonths(t, 25), end: env.ctx.addMonths(t, 26) });
   bad({ apartmentId: 'nope' }); bad({ apartmentId: 'acharnon' });          // ανύπαρκτο / ανενεργό
   bad({ firstName: '' }); bad({ lastName: '   ' }); bad({ email: 'not-an-email' }); bad({ phone: '12' }); bad({ phone: 'abc' });
   bad({ guests: 0 }); bad({ guests: 99 }); bad({ message: 'x'.repeat(1001) });
